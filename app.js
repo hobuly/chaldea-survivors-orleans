@@ -17,11 +17,11 @@ function sound(f=440,d=.08,type='sine',volume=.035,to=0){
 function unlock(){if(settings.silent)return;try{if(!ac)ac=new AudioContext();if(ac.state==='suspended')ac.resume()}catch{}}
 function clear(){keys.clear();stick=null;$('joy').style.display='none'}
 function show(kind,body,cls=''){
- clear();mode=kind;sheet.hidden=kind==='run';sheet.className=cls;sheet.innerHTML=body;sheet.scrollTop=0;hud.hidden=kind!=='run';if(kind==='run'){lastHud=-1;prev=performance.now();updateHud()}
+ clear();mode=kind;sheet.hidden=kind==='run';sheet.className=cls;sheet.innerHTML=body;syncScreen();sheet.scrollTop=0;hud.hidden=kind!=='run';if(kind==='run'){lastHud=-1;prev=performance.now();updateHud()}
 }
 const prefs=()=>'<div class="row compact">'+[['low','精简特效'],['silent','静音'],['right','右手摇杆'],['fixed','固定摇杆']].map(([k,n])=>button('toggle:'+k,(settings[k]?'✓ ':'')+n,settings[k]?'on':'quiet')).join('')+'</div>';
 function home(){
- if(mode==='gallery'){settings.classic=beforeGallery;study=null}let save=read('save');s=null;game=null;show('home','<div class="sheetwide"><header class="row between"><div class="logo">迦勒底幸存者</div><span class="mark">非官方同人　/　奥尔良 · 02F</span></header><div class="intro"><div class="label">第一特异点　 ·　 A.D. 1431</div><h1>邪龙百年战争<br><span class="goldtext">奥尔良</span></h1><p>穿过麦田和旧桥，迎击源源不断的兵潮。八分钟内，击破邪龙、魔术师与龙之魔女。</p><small class="phonehint">建议横屏 · 单指拖动移动，自动攻击</small><div class="row">'+[['story','剧情'],['training','修炼'],['hell','炼狱']].map(([k,v])=>button('difficulty:'+k,v,k===difficulty?'on':'')).join('')+'</div><div class="gap"></div><small>'+({story:'标准敌群　·　完整章节',training:'普通敌人生命 +15%　·　直伤 +10%　·　阵形换侧',hell:'普通敌人生命 +30%　·　直伤 +20%　·　混合兵种'})[difficulty]+'</small><div class="row">'+button('select','选择队长　›','gold big')+(save?button('load','继续 '+N[save.party[0].defId]+' · '+sec(save.time),'big'):'')+'</div></div><footer class="row between"><div class="row">'+button('log','观测记录　'+history.records.length)+button('guide','章节情报')+button('world','世界地图','on')+button('gallery','光影预览')+button('duel','黑贞双形态','on')+'</div>'+prefs()+'</footer></div>','home')
+ if(mode==='gallery'){settings.classic=beforeGallery;study=null}let save=read('save');s=null;game=null;show('home','<div class="sheetwide"><header class="row between"><div class="logo">迦勒底幸存者</div><div class="row"><span class="mark">非官方同人　/　奥尔良 · 02F</span>'+fullButton()+'</div></header><div class="intro"><div class="label">第一特异点　 ·　 A.D. 1431</div><h1>邪龙百年战争<br><span class="goldtext">奥尔良</span></h1><p>穿过麦田和旧桥，迎击源源不断的兵潮。八分钟内，击破邪龙、魔术师与龙之魔女。</p><small class="phonehint">建议横屏 · 单指拖动移动，自动攻击</small><div class="row">'+[['story','剧情'],['training','修炼'],['hell','炼狱']].map(([k,v])=>button('difficulty:'+k,v,k===difficulty?'on':'')).join('')+'</div><div class="gap"></div><small>'+({story:'标准敌群　·　完整章节',training:'普通敌人生命 +15%　·　直伤 +10%　·　阵形换侧',hell:'普通敌人生命 +30%　·　直伤 +20%　·　混合兵种'})[difficulty]+'</small><div class="row">'+button('select','选择队长　›','gold big')+(save?button('load','继续 '+N[save.party[0].defId]+' · '+sec(save.time),'big'):'')+'</div></div><footer class="row between"><div class="row">'+button('log','观测记录　'+history.records.length)+button('guide','章节情报')+button('world','世界地图','on')+button('gallery','光影预览')+button('duel','黑贞双形态','on')+'</div>'+prefs()+'</footer></div>','home')
 }
 const observations={'桥下那声响':'飞龙化石坠入浅水，砸中了另一只敌人。','雾散的时候':'热石在水中裂开，击伤了引燃它的首领。','被借走的路':'狼人沿你打开的缺口追了过来。','少了一边':'魔女再次举旗时，空中少了一只护卫。','井边那盏灯':'离开时空荡荡的井边，现在有人等你。','不必等我':'救下的守军已升任小队长，在终战带队归来。','今天换条路':'你躲开整轮墨点，还把书页引到了吉尔脚下。','独自抵达':'两次拒绝招募，独自击败最后的首领。','她绕了远路':'玛丽的白马一次穿过了至少十个目标。'};
 function info(log){
@@ -33,9 +33,23 @@ function select(reset=false){
  const pool=H.pools[hero].filter(o=>!o.need),item=pool.find(k=>k.id===skill)||pool[0];skill=item.id;
  let roster=heroes.map(id=>button('hero:'+id,'<img src="'+asset27('assets/portraits/'+id+'.png')+'"><span>'+N[id]+'</span>','face '+(hero===id?'on':''))).join('');
  let list=pool.map((o,i)=>button('skill:'+i,esc(o.title),skill===o.id?'on':'')).join('');
- show('select','<div class="sheetwide"><div class="row between"><div><div class="label">奥尔良　/　出击编成</div><h2>选择队长</h2></div>'+button('home','返回章节')+'</div><div class="columns"><div><div class="roster">'+roster+'</div><div class="row between"><small>九位从者已全部开放</small>'+button('random','随机组合','quiet')+'</div></div><div><div class="sample"><canvas id="sample" width="214" height="191"></canvas><div><span class="label">'+tags[hero][0]+'</span><h2>'+N[hero]+'</h2><p>'+tags[hero][1]+'</p></div></div><b>起始能力</b>　<small>任选一项 · 可滚动查看</small><div class="shelf">'+list+'</div><div class="description"><b>'+esc(item.title)+'</b><span>'+esc(item.desc)+'</span></div></div></div><footer class="row between"><small>'+(read('save')?'出击会替换本章的临时存档。':'单指拖动或 WASD 移动　·　自动攻击')+'</small>'+button('start','出击　›','gold big')+'</footer></div>','setup')
+ show('select','<div class="sheetwide"><div class="row between"><div><div class="label">奥尔良　/　出击编成</div><h2>选择队长</h2></div><div class="row">'+fullButton()+button('home','返回章节')+'</div></div><div class="columns"><div><div class="roster">'+roster+'</div><div class="row between"><small>九位从者已全部开放</small>'+button('random','随机组合','quiet')+'</div></div><div><div class="sample"><canvas id="sample" width="214" height="191"></canvas><div><span class="label">'+tags[hero][0]+'</span><h2>'+N[hero]+'</h2><p>'+tags[hero][1]+'</p></div></div><b>起始能力</b>　<small>任选一项 · 可滚动查看</small><div class="shelf">'+list+'</div><div class="description"><b>'+esc(item.title)+'</b><span>'+esc(item.desc)+'</span></div></div></div><footer class="row between"><small>'+(read('save')?'出击会替换本章的临时存档。':'单指拖动或 WASD 移动　·　自动攻击')+'</small>'+button('start','出击　›','gold big')+'</footer></div>','setup')
 }
-function resize(){const k=Math.min(1.5,Math.max(1,1280/innerWidth),1920/innerWidth,1080/innerHeight);canvas.width=Math.round(innerWidth*k);canvas.height=Math.round(innerHeight*k)}
+let resizeFrame=0;
+function resize(){
+ const v=window.visualViewport,fit=v&&Math.abs(v.scale-1)<.01;
+ const w=Math.max(1,Math.round(fit?v.width:innerWidth)),h=Math.max(1,Math.round(fit?v.height:innerHeight));
+ root.style.setProperty('--viewWidth',w+'px');
+ root.style.setProperty('--viewHeight',h+'px');
+ const k=Math.min(1.5,Math.max(1,1280/w),1920/w,1080/h);
+ const width=Math.round(w*k),height=Math.round(h*k);
+ if(canvas.width===width&&canvas.height===height)return;
+ canvas.width=width;canvas.height=height;
+ if(s&&mode!=='run')Art.render(canvas,s,{...settings,debug:inspect})
+}
+function queueResize(){
+ if(!resizeFrame)resizeFrame=requestAnimationFrame(()=>{resizeFrame=0;resize()})
+}
 function save(){if(game&&!['victory','dead','timeout'].includes(s.phase)){store('save',game.save());lastSave=s.time;if(s.records.some(v=>!history.records.includes(v))){history.records=[...new Set([...history.records,...s.records])];store('history',history)}}}
 function launch(opt){
  game=O27Core.create({...opt,mobile:matchMedia('(pointer:coarse)').matches});s=game.state;hero=s.party[0].defId;difficulty=s.difficulty;notes={};first=false;s.startSkill??=Object.keys(s.party[0].cards)[0];seen=s.seq;hit=-1;lastSave=-1;
@@ -85,7 +99,7 @@ function pausePage(){
  const m=s.party[0],can=(k,i=0)=>s.seals&& !s.pendingSeals.some(o=>o.type===k&&o.index===i);
  const seal=(k,title,disable,i=0)=>button('seal:'+k+':'+i,title,'',!can(k,i)||disable);
  let res=s.world.rescue;
- show('paused','<div class="panel"><div class="row between"><h2>暂停　'+sec(480-s.time)+'</h2><div class="row">'+button('leave','保存并返回','quiet',noSave)+button('resume','继续战斗　›','gold')+'</div></div><div class="rule"></div><div class="row between"><b>令咒　<span class="seal">'+'◆'.repeat(s.seals)+'</span>　剩余 '+s.seals+' 划</b><small>点击消耗一划，继续时生效</small></div><div class="gap"></div><div class="row compact">'+seal('heal','修复 55% 并净化',m.hp>=m.maxHp&&![m.poisonUntil,m.burnUntil,m.slowUntil,m.frailUntil,m.weakUntil].some(v=>v>s.time))+seal('push','重整 · 推开轻敌',false)+s.party.map((a,i)=>seal('np',N[a.defId]+' · 满 NP',a.np>=100,i)).join('')+'</div><p class="sub">'+(s.pendingSeals.length?'已确认　'+s.pendingSeals.map(o=>({heal:'修复',push:'重整',np:'充能 · '+N[s.party[o.index].defId]})[o.type]).join('，'):'')+'</p><div class="rule"></div>'+prefs()+'<div class="gap"></div>'+partyView()+abilities()+'<details><summary>附近地图 · 营地 '+s.world.camp.count+' 人　/　'+esc(O27World.climate(s.world,s.time).hour+' '+O27World.climate(s.world,s.time).sky+' · '+s.world.branch)+'</summary><div class="overview"><canvas id="map" width="600" height="400"></canvas></div><p>'+esc(res?res.name+' · '+res.note:'暂无救援信号')+'</p>'+s.records.map(esc).join(' · ')+'</details><details><summary>最近三次伤害</summary>'+damageView()+'</details><small>'+(noSave?'存储空间不足，未能写入存档':'已保存　·　种子 '+s.seed)+'</small></div>');miniMap()
+ show('paused','<div class="panel"><div class="row between"><h2>暂停　'+sec(480-s.time)+'</h2><div class="row">'+fullButton()+button('leave','保存并返回','quiet',noSave)+button('resume','继续战斗　›','gold')+'</div></div><div class="rule"></div><div class="row between"><b>令咒　<span class="seal">'+'◆'.repeat(s.seals)+'</span>　剩余 '+s.seals+' 划</b><small>点击消耗一划，继续时生效</small></div><div class="gap"></div><div class="row compact">'+seal('heal','修复 55% 并净化',m.hp>=m.maxHp&&![m.poisonUntil,m.burnUntil,m.slowUntil,m.frailUntil,m.weakUntil].some(v=>v>s.time))+seal('push','重整 · 推开轻敌',false)+s.party.map((a,i)=>seal('np',N[a.defId]+' · 满 NP',a.np>=100,i)).join('')+'</div><p class="sub">'+(s.pendingSeals.length?'已确认　'+s.pendingSeals.map(o=>({heal:'修复',push:'重整',np:'充能 · '+N[s.party[o.index].defId]})[o.type]).join('，'):'')+'</p><div class="rule"></div>'+prefs()+'<div class="gap"></div>'+partyView()+abilities()+'<details><summary>附近地图 · 营地 '+s.world.camp.count+' 人　/　'+esc(O27World.climate(s.world,s.time).hour+' '+O27World.climate(s.world,s.time).sky+' · '+s.world.branch)+'</summary><div class="overview"><canvas id="map" width="600" height="400"></canvas></div><p>'+esc(res?res.name+' · '+res.note:'暂无救援信号')+'</p>'+s.records.map(esc).join(' · ')+'</details><details><summary>最近三次伤害</summary>'+damageView()+'</details><small>'+(noSave?'存储空间不足，未能写入存档':'已保存　·　种子 '+s.seed)+'</small></div>');miniMap()
 }
 function miniMap(){
  const q=$('map').getContext('2d'),w=s.world;
@@ -134,8 +148,64 @@ function sync(){
  else result()
 }
 function pause(){if(!s)return;if(mode==='run'&&game.pause(true))sync();else if(mode==='paused'&&game.pause(false))sync()}
+const root=document.documentElement;
+const fullElement=()=>document.fullscreenElement||document.webkitFullscreenElement;
+const inApp=()=>navigator.standalone===true||matchMedia('(display-mode: standalone)').matches||matchMedia('(display-mode: fullscreen)').matches;
+function fullButton(){
+ return button('fullscreen',fullElement()?'退出全屏':'全屏','screenToggle');
+}
+let pendingFull=false, locked=false, settleTimer;
+function syncScreen(){
+ const active=!!fullElement();
+ if(!active&&locked){try{screen.orientation.unlock()}catch{}locked=false}
+ for(const el of document.querySelectorAll('[data-act="fullscreen"]')){
+  el.textContent=active?'退出全屏':'全屏';
+  el.setAttribute('aria-label',active?'退出全屏':'进入全屏');
+  el.setAttribute('aria-pressed',String(active));
+  el.hidden=!active&&inApp();
+ }
+}
+function screenHelp(){
+ if(fullElement())return;
+ if(mode==='run')pause();
+ const ios=/iPad|iPhone|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+ $('screenGuide').textContent=ios?
+ '当前浏览器没有开启全屏。用 Safari 打开，点「分享」→「添加到主屏幕」，再从主屏幕启动游戏。':
+ '当前浏览器没有开启全屏。可以在浏览器菜单中选择「安装应用」或「添加到主屏幕」，再从桌面图标打开。';
+ $('screenHelp').hidden=false;
+ $('closeHelp').focus({preventScroll:true});
+}
+function screenChanged(){
+ clearTimeout(settleTimer);
+ if(fullElement())$('screenHelp').hidden=true;
+ syncScreen();queueResize()
+}
+async function fullscreen(){
+ if(pendingFull)return;
+ pendingFull=true;
+ try{
+  if(fullElement()){
+   const leave=document.exitFullscreen||document.webkitExitFullscreen;
+   if(leave)await leave.call(document)
+  }else{
+   if(root.requestFullscreen)await root.requestFullscreen({navigationUI:'hide'});
+   else if(root.webkitRequestFullscreen)await root.webkitRequestFullscreen();
+   else return screenHelp();
+   if(!fullElement())settleTimer=setTimeout(screenHelp,1200);
+   if(fullElement()&&matchMedia('(pointer:coarse)').matches&&screen.orientation?.lock){
+    screen.orientation.lock('landscape').then(()=>{
+     if(fullElement())locked=true;
+     else screen.orientation.unlock()
+    }).catch(()=>{})
+   }
+  }
+ }catch{if(!fullElement())screenHelp()}
+ finally{pendingFull=false;syncScreen();queueResize()}
+}
+
 function toggle(id){if(id==='classic'&&mode==='gallery'){settings[id]=!settings[id];gallery(true);return}settings[id]=!settings[id];if(s)Art.render(canvas,s,{...settings,debug:inspect});store('prefs',settings);if(mode==='home')home();else if(mode==='paused')pausePage()}
 function act(str){
+ if(str==='fullscreen')return fullscreen();
  unlock();sound(595,.07);let [k,v,z]=str.split(':');
  if(k==='toggle')toggle(v);
  else if(k==='home')home();
@@ -163,9 +233,16 @@ function act(str){
  else if(k==='back'){sheet.classList.remove('freeze');sheet.querySelector('.panel').hidden=false;sheet.lastChild.remove()}
 }
 sheet.onclick=e=>{const el=e.target.closest('button[data-act]');if(el&&!el.disabled)act(el.dataset.act)};
-onresize=()=>{resize();if(s)Art.render(canvas,s,{...settings,debug:inspect})};resize();
+window.addEventListener('resize',queueResize);
+window.visualViewport?.addEventListener('resize',queueResize);
+document.addEventListener('fullscreenchange',screenChanged);
+document.addEventListener('webkitfullscreenchange',screenChanged);
+$('fullscreen').onclick=fullscreen;
+$('closeHelp').onclick=()=>{$('screenHelp').hidden=true};
+resize();syncScreen();
 onkeydown=e=>{
  if(e.repeat)return;
+ if(!$('screenHelp').hidden){if(e.code==='Escape')$('screenHelp').hidden=true;return}
  if(e.code==='KeyP'||e.code==='Escape'){if(mode==='run'||mode==='paused')pause();else if(mode==='info'||mode==='select'||mode==='gallery')home();return}
  if(e.code==='KeyV'&&mode==='gallery'&&scenery<7){toggle('classic');return}
  if(e.code==='KeyM')return toggle('silent');
@@ -177,7 +254,7 @@ function background(){clear();if(mode==='run')pause()}
 document.addEventListener('visibilitychange',()=>{if(document.hidden)background()});window.addEventListener('blur',background);window.addEventListener('pagehide',save);
 canvas.onpointerdown=e=>{
  if(mode!=='run'||stick)return;unlock();canvas.setPointerCapture(e.pointerId);
- const x=settings.fixed?(settings.right?innerWidth-100:100):e.clientX,y=settings.fixed?innerHeight-98:e.clientY;
+ const x=settings.fixed?(settings.right?canvas.clientWidth-100:100):e.clientX,y=settings.fixed?canvas.clientHeight-98:e.clientY;
  stick={id:e.pointerId,x,y,dx:0,dy:0};$('joy').style.cssText='display:block;left:'+(x-57)+'px;top:'+(y-57)+'px';canvas.onpointermove(e)
 };
 canvas.onpointermove=e=>{
@@ -261,7 +338,7 @@ function frame(ms){
  }else if(mode==='select')Art.preview($('sample'),hero,ms/1000);else if(mode==='gallery')playStudy(ms)
  prev=ms;requestAnimationFrame(frame)
 }
-window.APP={pause,launch,act,get game(){return game},get mode(){return mode},get state(){return s}};
+window.APP={pause,launch,act,fullscreen,get game(){return game},get mode(){return mode},get state(){return s}};
 Art.ready.then(()=>{home();const id=qs.get('hero'),test=qs.get('scenario');if(heroes.includes(id)||['A','B','C'].includes(test))launch({leader:id,skill:qs.get('card'),seed:+qs.get('seed')||1217,difficulty,scenario:test||'free'});requestAnimationFrame(frame)}).catch(OrleansBoot.fatal);
 })();
 

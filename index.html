@@ -1,6 +1,7 @@
-<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>迦勒底幸存者 · 奥尔良 / 30 · 长路 · 美术候选 02 · 收尾版</title><meta name="theme-color" content="#071428"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="迦勒底幸存者"><link rel="stylesheet" href="style.css?v=02f2"></head>
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>迦勒底幸存者 · 奥尔良 / 30 · 长路 · 美术候选 02 · 收尾版</title><meta name="theme-color" content="#071428"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="迦勒底幸存者"><meta name="mobile-web-app-capable" content="yes"><link rel="apple-touch-icon" href="icon-192.png"><link rel="manifest" href="manifest.json?v=02f3"><link rel="stylesheet" href="style.css?v=02f3"></head>
 <body><canvas id="field"></canvas>
-<div id="hud" hidden><div id="status"></div><div id="ailments"></div><div id="clock"></div><button id="pause" onclick="APP.pause()">Ⅱ 暂停</button><div id="boss"></div><div id="signal"></div><div id="joy"><i></i></div></div>
+<div id="hud" hidden><div id="status"></div><div id="ailments"></div><div id="clock"></div><div id="hudActions"><button id="fullscreen" class="screenToggle" data-act="fullscreen" aria-label="进入全屏">全屏</button><button id="pause" onclick="APP.pause()">Ⅱ 暂停</button></div><div id="boss"></div><div id="signal"></div><div id="joy"><i></i></div></div>
+<div id="screenHelp" hidden role="dialog" aria-modal="true" aria-label="全屏说明"><div class="panel"><h2>全屏游玩</h2><p id="screenGuide"></p><button id="closeHelp" class="gold">知道了</button></div></div>
 <section id="sheet"><div class="panel startPanel">
 <div class="label">第一特异点　·　A.D. 1431</div>
 <h1>奥尔良</h1>
@@ -13,14 +14,14 @@
 <script>window.CS={};
 window.addEventListener('error',function(e){
  if(e.target.tagName==='SCRIPT')window.bootError=e.target.src;
-},true);</script><script src="boot.js?v=02f2"></script><script>
+},true);</script><script src="boot.js?v=02f3"></script><script>
 if(!window.OrleansBoot){
  window.bootError='boot.js';
  window.OrleansBoot={bind:()=>new Promise(()=>{})}
 }
 </script>
-<script src="js/data/motion23.js?v=02f2"></script><script src="js/game/motion23.js?v=02f2"></script>
-<script src="waves.js?v=02f2"></script><script src="heroes.js?v=02f2"></script><script src="world.js?v=02f2"></script><script src="enemies.js?v=02f2"></script><script src="core.js?v=02f2"></script><script src="art27.js?v=02f2"></script><script src="art30c.js?v=02f2"></script><script src="art.js?v=02f2"></script><script src="app.js?v=02f2"></script>
+<script src="js/data/motion23.js?v=02f3"></script><script src="js/game/motion23.js?v=02f3"></script>
+<script src="waves.js?v=02f3"></script><script src="heroes.js?v=02f3"></script><script src="world.js?v=02f3"></script><script src="enemies.js?v=02f3"></script><script src="core.js?v=02f3"></script><script src="art27.js?v=02f3"></script><script src="art30c.js?v=02f3"></script><script src="art.js?v=02f3"></script><script src="app.js?v=02f3"></script>
 <script>
 if(!window.bootError&&window.OrleansBoot&&window.APP)OrleansBoot.start();
 else {

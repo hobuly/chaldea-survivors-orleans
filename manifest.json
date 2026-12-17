@@ -1,0 +1,23 @@
+{
+  "name": "迦勒底幸存者 · 奥尔良",
+  "short_name": "奥尔良",
+  "start_url": "./?v=02f3",
+  "scope": "./",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#071428",
+  "theme_color": "#071428",
+  "description": "非官方同人手机网页试玩",
+  "icons": [
+    {
+      "src": "icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}
