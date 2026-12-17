@@ -1,5 +1,11 @@
 # 迦勒底幸存者 · 奥尔良
-[在浏览器中游玩](https://hobuly.github.io/chaldea-survivors-orleans/)
+[试玩 V32 军团与散兵](https://hobuly.github.io/chaldea-survivors-orleans/legion32/?v=32b) · [自由跑图](https://hobuly.github.io/chaldea-survivors-orleans/legion32/?v=32b&scene=walk)
+
+本次扩展了奥尔良的麦田、湖泊和林地。散兵从屏幕外赶来，军团仍然按波次压境。可从首页进入自由跑图，按 M 或点总图前往地标。
+
+## 历史版本
+
+[军团试炼 V31](https://hobuly.github.io/chaldea-survivors-orleans/legion/) · [奥尔良 V30](https://hobuly.github.io/chaldea-survivors-orleans/)
 
 非官方、非商业同人试玩。V30 美术候选 02F。手机建议横屏，单指拖动移动，自动攻击。战斗右上角可进入全屏，点右上角暂停。可在首页选择精简特效。进度保存在当前浏览器中。
 
