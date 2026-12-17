@@ -262,6 +262,6 @@ function frame(ms){
  prev=ms;requestAnimationFrame(frame)
 }
 window.APP={pause,launch,act,get game(){return game},get mode(){return mode},get state(){return s}};
-Art.ready.then(()=>{home();const id=qs.get('hero'),test=qs.get('scenario');if(heroes.includes(id)||['A','B','C'].includes(test))launch({leader:id,skill:qs.get('card'),seed:+qs.get('seed')||1217,difficulty,scenario:test||'free'});requestAnimationFrame(frame)}).catch(err=>{sheet.innerText='无法载入出击资源。请完整解压后再打开。 '+err.message;console.error(err)})
+Art.ready.then(()=>{home();const id=qs.get('hero'),test=qs.get('scenario');if(heroes.includes(id)||['A','B','C'].includes(test))launch({leader:id,skill:qs.get('card'),seed:+qs.get('seed')||1217,difficulty,scenario:test||'free'});requestAnimationFrame(frame)}).catch(OrleansBoot.fatal);
 })();
 

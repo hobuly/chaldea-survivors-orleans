@@ -2,7 +2,7 @@
 'use strict';
 const TAU=Math.PI*2,{sin,cos,round,abs,min,max,floor}=Math,clamp=(x,l,h)=>min(h,max(l,x));
 const A={},pictures=['orleans','dead_tree','dragon','stone_wall','cart_wreck','banner_torn','column_ruin','ruin_arch','brazier','church_far'];
-const ready=Promise.all([...pictures.map(n=>{let p=A[n]=new Image;p.src=asset27('assets/'+n+'.png');return p.decode()}),CS.Motion23.ready]);
+const ready=Promise.all([OrleansBoot.bind(A,pictures,'assets/'),CS.Motion23.ready]);
 const cuts=[[19,25,482,461],[517,66,491,406],[1026,65,493,390],[16,547,405,430],[495,529,489,421],[1015,547,503,434]];
 let c,land,wref,low,t,debug,camX,camY,vw,vh,zoom;
 const box=(x,y,w,h,col)=>{c.fillStyle=col;c.fillRect(round(x),round(y),round(w),round(h))};

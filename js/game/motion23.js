@@ -2,7 +2,7 @@
 'use strict';
 const db=CS.frames23,ids=Object.keys(db),imgs={},height=[102,102,104,106,106,105,106,133,106],bar=[115,116,128,131,148,114,124,135,155];
 const corrected=CS.frames26;
-const ready=Promise.all(ids.concat(Object.keys(corrected).map(id=>id+'26')).map(id=>{const img=imgs[id]=new Image;img.src=window.asset27?asset27('assets/motion23/'+id+'.png'):'assets/motion23/'+id+'.png';return img.decode()}));
+const ready=OrleansBoot.bind(imgs,ids.concat(Object.keys(corrected).map(id=>id+'26')),'assets/motion23/');
 const round=Math.round;
 const effects=[['#58c6ff','#fff4b4'],['#ed265e','#e58bff'],['#3ee1d4','#fff5ab'],['#ff59a4','#f8b5ff'],['#ffce65','#fff8df'],['#ff7627','#fff986'],['#7ee0ff','#ffafcd'],['#c991ff','#e8faff'],['#a92455','#ffd295']];
 let fx=true;
