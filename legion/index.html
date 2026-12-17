@@ -1,0 +1,34 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>迦勒底幸存者 · 奥尔良 / 31 · 军团试炼</title><meta name="theme-color" content="#071428"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="迦勒底幸存者"><meta name="mobile-web-app-capable" content="yes"><link rel="apple-touch-icon" href="icon-192.png"><link rel="manifest" href="manifest.json?v=31a"><link rel="stylesheet" href="style.css?v=31a"></head>
+<body><canvas id="field"></canvas>
+<div id="hud" hidden><div id="status"></div><div id="ailments"></div><div id="clock"></div><div id="hudActions"><button id="fullscreen" class="screenToggle" data-act="fullscreen" aria-label="进入全屏">全屏</button><button id="pause" onclick="APP.pause()">Ⅱ 暂停</button></div><div id="boss"></div><div id="signal"></div><div id="joy"><i></i></div></div>
+<div id="screenHelp" hidden role="dialog" aria-modal="true" aria-label="全屏说明"><div class="panel"><h2>全屏游玩</h2><p id="screenGuide"></p><button id="closeHelp" class="gold">知道了</button></div></div>
+<section id="sheet"><div class="panel startPanel">
+<div class="label">第一特异点　·　A.D. 1431</div>
+<h1>奥尔良</h1>
+<div class="row between"><b id="stage" role="status">正在启动游戏</b><strong id="percent">0%</strong></div>
+<progress id="download" aria-label="游戏资源下载进度" max="100" value="0"></progress>
+<div class="row between"><span id="bytes">0.0 / 29.4 MB</span><span id="count">已就绪 0 / 39</span></div>
+<small id="info">首次加载请稍候，建议横屏游玩</small>
+<div class="row"><button class="gold" id="retry" hidden>重试失败项</button><button id="partial" hidden>跳过装饰图，进入游戏</button></div>
+</div></section>
+<script>window.CS={};
+window.addEventListener('error',function(e){
+ if(e.target.tagName==='SCRIPT')window.bootError=e.target.src;
+},true);</script><script src="boot.js?v=31a"></script><script>
+if(!window.OrleansBoot){
+ window.bootError='boot.js';
+ window.OrleansBoot={bind:()=>new Promise(()=>{})}
+}
+</script>
+<script src="js/data/motion23.js?v=31a"></script><script src="js/game/motion23.js?v=31a"></script>
+<script src="waves.js?v=31a"></script><script src="heroes.js?v=31a"></script><script src="world.js?v=31a"></script><script src="enemies.js?v=31a"></script><script src="crowd.js?v=31a"></script><script src="legion.js?v=31a"></script><script src="core.js?v=31a"></script><script src="art27.js?v=31a"></script><script src="art30c.js?v=31a"></script><script src="art.js?v=31a"></script><script src="app.js?v=31a"></script>
+<script>
+if(!window.bootError&&window.OrleansBoot&&window.APP)OrleansBoot.start();
+else {
+ document.getElementById('stage').textContent='游戏启动文件下载失败';
+ document.getElementById('info').textContent='请检查网络后重新载入';
+ const button=document.getElementById('retry');button.hidden=false;
+ button.textContent='重新加载';button.onclick=()=>location.reload()
+}
+</script>
+</body></html>

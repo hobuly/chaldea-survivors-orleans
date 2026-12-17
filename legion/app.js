@@ -1,0 +1,344 @@
+(function(){
+'use strict';
+const $=id=>document.getElementById(id),canvas=$('field'),sheet=$('sheet'),hud=$('hud'),N=O27Core.names,H=O27Heroes,heroes=['medusa','jeanne','artoria','alter','kiyohime','elizabeth','castoria','marie','jalter'],key='orleans31_trial_',qs=new URLSearchParams(location.search);
+const tags={jalter:['AVENGER','旗刺烙下咒印。移出约一个身位引爆，或原地叠满三层。宝具引爆全部印记。'],medusa:['RIDER','将冲锋的敌人拖进视野，石化空中的飞龙。'],jeanne:['RULER','迎面截住冲锋，再向前走，推出整道旗光。'],artoria:['SABER','贯穿敌阵，利用前进、急停和撤步改变剑势。'],alter:['SABER','留下黑色余烬，折返回去引爆整条路。'],kiyohime:['BERSERKER','绕着猎物移动，让追击的火焰扫过人群。'],elizabeth:['LANCER','架起舞台，吸引观众，听得越久反应越强。'],castoria:['CASTER','布下星阵，离开后让术式自行补完。'],marie:['RIDER','沿弧线疾跑，让白马抄近路穿过追兵。']};
+const read=(a,def=null)=>{try{return JSON.parse(localStorage.getItem(key+a))??def}catch{return def}};
+let noSave=false;function store(a,obj){try{if(obj)localStorage.setItem(key+a,JSON.stringify(obj));else localStorage.removeItem(key+a)}catch{noSave=true}}
+let game,s,mode,hero='medusa',skill='',difficulty='story',settings=read('prefs',{low:matchMedia('(pointer:coarse)').matches,silent:false,right:false,fixed:false}),ac,keys=new Set,stick=null,prev=0,lastSave=-1,lastHud=-1,first=!read('history')?.runs,seen=0,hit=0,history=read('history',{records:[],runs:0,won:0}),inspect=qs.has('debug');
+const esc=v=>String(v??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
+const sec=t=>String(Math.floor(t/60)).padStart(2,'0')+':'+String(Math.floor(t%60)).padStart(2,'0');
+const face=id=>'<img class="avatar" src="'+asset27('assets/portraits/'+id+'.png')+'" alt="'+N[id]+'">';
+const button=(cmd,txt,cls='',disable=false)=>'<button data-act="'+cmd+'" class="'+cls+'" '+(disable?'disabled':'')+'>'+txt+'</button>';
+const bar=(n,cls='')=>'<div class="bar '+cls+'"><i style="width:'+Math.max(0,Math.min(100,n))+'%"></i></div>';
+function sound(f=440,d=.08,type='sine',volume=.035,to=0){
+ if(!ac||settings.silent||ac.state!=='running')return;let osc=ac.createOscillator(),g=ac.createGain(),t=ac.currentTime;
+ osc.type=type;osc.frequency.value=f;osc.frequency.exponentialRampToValueAtTime(to||f*.65,t+d);g.gain.setValueAtTime(volume,t);g.gain.exponentialRampToValueAtTime(.0001,t+d);osc.connect(g);g.connect(ac.destination);osc.start(t);osc.stop(t+d)
+}
+function unlock(){if(settings.silent)return;try{if(!ac)ac=new AudioContext();if(ac.state==='suspended')ac.resume()}catch{}}
+function clear(){keys.clear();stick=null;$('joy').style.display='none'}
+function show(kind,body,cls=''){
+ clear();mode=kind;sheet.hidden=kind==='run';sheet.className=cls;sheet.innerHTML=body;syncScreen();sheet.scrollTop=0;hud.hidden=kind!=='run';if(kind==='run'){lastHud=-1;prev=performance.now();updateHud()}
+}
+const prefs=()=>'<div class="row compact">'+[['low','精简特效'],['silent','静音'],['right','右手摇杆'],['fixed','固定摇杆']].map(([k,n])=>button('toggle:'+k,(settings[k]?'✓ ':'')+n,settings[k]?'on':'quiet')).join('')+'</div>';
+function home(){
+ if(mode==='gallery'){settings.classic=beforeGallery;study=null}let save=read('save');s=null;game=null;show('home','<div class="sheetwide"><header class="row between"><div class="logo">迦勒底幸存者</div><div class="row"><span class="mark">非官方同人　/　军团试炼 · 31</span>'+fullButton()+'</div></header><div class="intro"><div class="label">第一特异点　 ·　 A.D. 1431</div><h1>邪龙百年战争<br><span class="goldtext">奥尔良</span></h1><p>百人军团压境，向西突围，击破旗手瓦解军阵。八分钟内，击破邪龙、魔术师与龙之魔女。</p><small class="phonehint">百人军团从右侧逼近 · 往左突围，贴身会掉血</small><div class="row">'+[['story','剧情'],['training','修炼'],['hell','炼狱']].map(([k,v])=>button('difficulty:'+k,v,k===difficulty?'on':'')).join('')+'</div><div class="gap"></div><small>'+({story:'标准敌群　·　完整章节',training:'普通敌人生命 +15%　·　直伤 +10%　·　阵形换侧',hell:'普通敌人生命 +30%　·　直伤 +20%　·　混合兵种'})[difficulty]+'</small><div class="row">'+button('select','选择队长　›','gold big')+(save?button('load','继续 '+N[save.party[0].defId]+' · '+sec(save.time),'big'):'')+'</div></div><footer class="row between"><div class="row">'+button('log','观测记录　'+history.records.length)+button('guide','章节情报')+button('world','世界地图','on')+button('gallery','光影预览')+button('duel','黑贞双形态','on')+'</div>'+prefs()+'</footer></div>','home')
+}
+const observations={'桥下那声响':'飞龙化石坠入浅水，砸中了另一只敌人。','雾散的时候':'热石在水中裂开，击伤了引燃它的首领。','被借走的路':'狼人沿你打开的缺口追了过来。','少了一边':'魔女再次举旗时，空中少了一只护卫。','井边那盏灯':'离开时空荡荡的井边，现在有人等你。','不必等我':'救下的守军已升任小队长，在终战带队归来。','今天换条路':'你躲开整轮墨点，还把书页引到了吉尔脚下。','独自抵达':'两次拒绝招募，独自击败最后的首领。','她绕了远路':'玛丽的白马一次穿过了至少十个目标。'};
+function info(log){
+ const content=log?'<p>已出击 '+history.runs+' 局　·　通关 '+history.won+' 局</p><div class="list">'+(history.records.map(x=>'<div><b>'+esc(x)+'</b>　'+esc(observations[x])+'</div>').join('')||'<p class="sub">在战斗中发现新的现象后会自动记录，无属性奖励。</p>')+'</div>':'<div class="list"><div><b>只管走位</b>　WASD、方向键或单指拖动。攻击与宝具自动释放。金色实心点是全队唯一受击点。避开橙红双线和收缩圈。</div><div><b>军团试炼</b>　开场右侧百人，第二队从下方靠近。向左突围。多人贴身会持续挤压，盾挡闪蓝，受伤溅血。击破旗手能让整队短暂溃散。箭雨最多同时出现五个落点。</div><div><b>两次召唤</b>　30 秒与 130 秒可招同伴，也可拒绝，换一次个人强化。三人同场，共用队长生命。暂停后可消耗三划令咒。</div><div><b>两次救援</b>　靠近青色提示救人。守军会跟随或回井边。无人获救也能通关。浅水冷却热石，留意热裂和燃烧的草地。</div><div><b>三场决战</b>　4:00 法夫纳降临，5:10 起吉尔沿足迹布下墨点，6:00 起黑贞领双翼压阵。前一战结束至少两秒后才会交接。半血时她吸收灵脉，留意两道火环的缺口。</div><div><b>出场者</b>　'+Object.values(Art.enemies).join(' · ')+'</div></div>';
+ show('info','<div class="panel"><div class="row between"><h2>'+(log?'迦勒底观测记录':'奥尔良作战简报')+'</h2>'+button('home','返回')+'</div><div class="rule"></div>'+content+'</div>')
+}
+function select(reset=false){
+ if(reset)skill='';
+ const pool=H.pools[hero].filter(o=>!o.need),item=pool.find(k=>k.id===skill)||pool[0];skill=item.id;
+ let roster=heroes.map(id=>button('hero:'+id,'<img src="'+asset27('assets/portraits/'+id+'.png')+'"><span>'+N[id]+'</span>','face '+(hero===id?'on':''))).join('');
+ let list=pool.map((o,i)=>button('skill:'+i,esc(o.title),skill===o.id?'on':'')).join('');
+ show('select','<div class="sheetwide"><div class="row between"><div><div class="label">奥尔良　/　出击编成</div><h2>选择队长</h2></div><div class="row">'+fullButton()+button('home','返回章节')+'</div></div><div class="columns"><div><div class="roster">'+roster+'</div><div class="row between"><small>九位从者已全部开放</small>'+button('random','随机组合','quiet')+'</div></div><div><div class="sample"><canvas id="sample" width="214" height="191"></canvas><div><span class="label">'+tags[hero][0]+'</span><h2>'+N[hero]+'</h2><p>'+tags[hero][1]+'</p></div></div><b>起始能力</b>　<small>任选一项 · 可滚动查看</small><div class="shelf">'+list+'</div><div class="description"><b>'+esc(item.title)+'</b><span>'+esc(item.desc)+'</span></div></div></div><footer class="row between"><small>'+(read('save')?'出击会替换本章的临时存档。':'单指拖动或 WASD 移动　·　自动攻击')+'</small>'+button('start','出击　›','gold big')+'</footer></div>','setup')
+}
+let resizeFrame=0;
+function resize(){
+ const v=window.visualViewport,fit=v&&Math.abs(v.scale-1)<.01;
+ const w=Math.max(1,Math.round(fit?v.width:innerWidth)),h=Math.max(1,Math.round(fit?v.height:innerHeight));
+ root.style.setProperty('--viewWidth',w+'px');
+ root.style.setProperty('--viewHeight',h+'px');
+ const k=Math.min(1.5,Math.max(1,1280/w),1920/w,1080/h);
+ const width=Math.round(w*k),height=Math.round(h*k);
+ if(canvas.width===width&&canvas.height===height)return;
+ canvas.width=width;canvas.height=height;
+ if(s&&mode!=='run')Art.render(canvas,s,{...settings,debug:inspect})
+}
+function queueResize(){
+ if(!resizeFrame)resizeFrame=requestAnimationFrame(()=>{resizeFrame=0;resize()})
+}
+function save(){if(game&&!['victory','dead','timeout'].includes(s.phase)){store('save',game.save());lastSave=s.time;if(s.records.some(v=>!history.records.includes(v))){history.records=[...new Set([...history.records,...s.records])];store('history',history)}}}
+function launch(opt){
+ game=O27Core.create({...opt,mobile:matchMedia('(pointer:coarse)').matches});s=game.state;hero=s.party[0].defId;difficulty=s.difficulty;notes={};first=false;s.startSkill??=Object.keys(s.party[0].cards)[0];seen=s.seq;hit=-1;lastSave=-1;
+ if(!opt.snapshot){history.runs++;store('history',history);save()}
+ Art.render(canvas,s,{...settings,debug:inspect});sync()
+}
+function updateHud(){
+ let m=s.party[0],time=Math.ceil(480-s.time),b=s.enemies.find(e=>e.boss&&e.hp>0);
+ if(lastHud>=0&&s.time-lastHud<.064)return;lastHud=s.time;
+ $('clock').innerHTML='<strong>'+sec(time)+'</strong><small>'+esc(s.waveName)+' · '+Wild30.name(s.world)+' · '+s.kills+' 斩'+'</small>';
+ $('status').innerHTML=face(m.defId)+'<div style="min-width:92px">'+Math.ceil(m.hp-1e-7)+' / '+Math.round(m.maxHp)+(m.shield>0?' +'+Math.ceil(m.shield):'')+bar(100*m.hp/m.maxHp)+bar(m.np,'np')+'</div>'+s.party.slice(1).map(a=>'<span class="badge" style="background:conic-gradient(#6fe3fc '+a.np+'%,#25334b 0)">'+face(a.defId)+'</span>').join('');
+ $('pause').innerHTML='<span class="seal">'+'◆'.repeat(s.seals)+'</span>　Ⅱ 暂停';
+ let pending=s.fx.find(o=>o.boss&&o.danger&&o.start<=s.time&&o.hit>s.time);
+ const skillName=({ram:'冲撞 · 横移',blackRush:'龙旗突进 · 横移',swing:'绕进缺口',poison:'离开毒环',breath:'避开吐息',scorch:'旗焰',fury:'穿过断弧',ink:'离开足迹',brand:'焚路'})[pending?.kind];
+ $('boss').innerHTML=b?Art.enemies[b.type]+(b.empowered?' · 灵脉觉醒':b.state==='absorb'?' · 吸收中':'')+(skillName?'　·　'+skillName:'')+bar(100*b.hp/b.maxHp,'red'):'';
+ $('ailments').textContent=[m.poisonUntil>s.time?'中毒':'',m.weakUntil>s.time?'普攻减弱':'',m.frailUntil>s.time?'易伤':'',m.slowUntil>s.time?'减速':''].filter(Boolean).join(' · ');
+ $('signal').textContent=b?.empowered&&s.signalUntil>s.time&&s.signal?.includes('正在吸收')?'灵脉觉醒　·　留意下一道缺口':s.signalUntil>s.time?s.signal:(s.time<3?'← 左侧突围　·　避开贴身挤压':s.time<6?s.world.weather+'　·　'+s.world.branch:s.world.rescue?.downUntil>s.time?'靠近救起守军':s.world.rescue?.start?s.world.rescue.note:'');
+ if(inspect)$('signal').textContent=sec(s.time)+' · '+s.enemies.length+' 敌 / '+s.kills+' 击败 · '+s.party.map(a=>a.defId+' '+a.dir23).join(' / ')
+}
+function choices(){
+ let cards='',other='';
+ s.choices.forEach((v,j)=>{
+  let m=s.party[v.index],level=m?.cards?.[v.id]||0;
+  if(['heal','refuse','refresh','reroll','cancel'].includes(v.action))other+=button('pick:'+j,v.title+' · '+v.desc,'quiet');
+  else cards+=button('pick:'+j,'<div class="row">'+(v.hero?face(v.hero):'<em>◆</em>')+'<small>'+(v.hero?N[v.hero]:'概念礼装')+'</small></div><strong>'+esc(v.title)+'</strong><small>'+esc(v.desc)+'</small><span class="label">'+(level?'强化 '+level+' → '+(level+1):v.action==='join'?'加入队伍':v.action==='replace'?'换下此件':v.action==='pick'?'获得新能力':'选择')+'</span>','card')
+ });
+ show('choice','<div class="panel"><div class="row between"><h2>'+esc(s.prompt)+'</h2><b>'+sec(480-s.time)+'　·　时间暂停</b></div><div class="grid">'+cards+'</div><div class="row compact">'+other+'</div>'+abilities()+'</div>');save()
+}
+function abilities(){
+ let rows=s.party.map(m=>{
+  const pool=H.pools[m.defId].concat(H.finals[m.defId]);
+  const cards=Object.entries(m.cards).concat(m.final?[[m.final,1]]:[]);
+  return '<b>'+N[m.defId]+'</b><div class="list">'+cards.map(([id,n])=>{
+   const k=pool.find(o=>o.id===id);if(!k)return '';
+   return '<div><b>'+esc(k.title)+(n>1?' ×'+n:'')+'</b>　'+esc(k.levels?.[n-1]||k.desc)+'</div>'
+  }).join('')+'</div>'
+ }).join('<div class="gap"></div>');
+ return '<details><summary>已选能力与礼装效果</summary>'+rows+'<div class="list">'+s.gear.map(o=>'<div><b>'+esc(o.title)+'</b>　'+esc(o.desc)+'</div>').join('')+'</div></details>'
+}
+function partyView(){
+ return s.party.map(m=>{const pool=H.pools[m.defId].concat(H.finals[m.defId]);return '<div class="row">'+face(m.defId)+'<span><b>'+N[m.defId]+'</b>　再临 '+m.asc+'　NP '+Math.floor(m.np)+'%<br><small>'+Object.entries(m.cards).map(([k,v])=>(pool.find(x=>x.id===k)?.title||k)+' ×'+v).join('　')+' '+(m.final?'◆ '+pool.find(x=>x.id===m.final)?.title:'')+'</small></span></div>'}).join('')+'<p class="sub">礼装　'+(s.gear.map(v=>v.title).join(' · ')||'无')+'</p>'
+}
+function damageView(){
+ return s.damageLog.slice().reverse().map(o=>'<details><summary>'+sec(o.time)+'　'+esc(Art.enemies[o.source]||o.reason)+'　−'+o.amount.toFixed(1)+'</summary>'+esc(o.reason)+' · '+(o.origin==='hero'?'己方连锁':o.origin==='enemy'?'敌方':'战场')+' · 坐标 '+Math.round(o.x)+', '+Math.round(o.y)+'</details>').join('')||'<small>本局暂无受伤记录</small>'
+}
+function pausePage(){
+ const m=s.party[0],can=(k,i=0)=>s.seals&& !s.pendingSeals.some(o=>o.type===k&&o.index===i);
+ const seal=(k,title,disable,i=0)=>button('seal:'+k+':'+i,title,'',!can(k,i)||disable);
+ let res=s.world.rescue;
+ show('paused','<div class="panel"><div class="row between"><h2>暂停　'+sec(480-s.time)+'</h2><div class="row">'+fullButton()+button('leave','保存并返回','quiet',noSave)+button('resume','继续战斗　›','gold')+'</div></div><div class="rule"></div><div class="row between"><b>令咒　<span class="seal">'+'◆'.repeat(s.seals)+'</span>　剩余 '+s.seals+' 划</b><small>点击消耗一划，继续时生效</small></div><div class="gap"></div><div class="row compact">'+seal('heal','修复 55% 并净化',m.hp>=m.maxHp&&![m.poisonUntil,m.burnUntil,m.slowUntil,m.frailUntil,m.weakUntil].some(v=>v>s.time))+seal('push','重整 · 推开轻敌',false)+s.party.map((a,i)=>seal('np',N[a.defId]+' · 满 NP',a.np>=100,i)).join('')+'</div><p class="sub">'+(s.pendingSeals.length?'已确认　'+s.pendingSeals.map(o=>({heal:'修复',push:'重整',np:'充能 · '+N[s.party[o.index].defId]})[o.type]).join('，'):'')+'</p><div class="rule"></div>'+prefs()+'<div class="gap"></div>'+partyView()+abilities()+'<details><summary>附近地图 · 营地 '+s.world.camp.count+' 人　/　'+esc(O27World.climate(s.world,s.time).hour+' '+O27World.climate(s.world,s.time).sky+' · '+s.world.branch)+'</summary><div class="overview"><canvas id="map" width="600" height="400"></canvas></div><p>'+esc(res?res.name+' · '+res.note:'暂无救援信号')+'</p>'+s.records.map(esc).join(' · ')+'</details><details><summary>最近三次伤害</summary>'+damageView()+'</details><small>'+(noSave?'存储空间不足，未能写入存档':'已保存　·　种子 '+s.seed)+'</small></div>');miniMap()
+}
+function miniMap(){
+ const q=$('map').getContext('2d'),w=s.world;
+ q.fillStyle='#081c35';q.fillRect(0,0,600,400);q.font='bold 15px Microsoft YaHei';q.textAlign='center';
+ const m=s.party[0],px=m.x/4,py=m.y/4;
+ q.save();q.translate(300-px,200-py);
+ for(let z of w.cells||[]){
+  let x=z.x/4,y=z.y/4;
+  q.fillStyle=['#163c3a','#514734','#244847','#393d45'][z.type];q.fillRect(x,y,200,200);
+  q.strokeStyle='#92816a';q.lineWidth=5;
+  for(let k=0;k<2;k++){q.beginPath();for(let d=0;d<=200;d+=4)if(k)q.lineTo(x+d,y+Wild30.lane(z.x+4*d,7+z.j)/4);else q.lineTo(x+Wild30.lane(z.y+4*d,2+z.i)/4,y+d);q.stroke()}
+  if(z.lamp){q.fillStyle='#ffb756';q.fillRect(z.lamp.x/4-2,z.lamp.y/4+20,5,5)}
+  if(z.house){q.fillStyle='#bd9070';q.fillRect(z.house.x/4-8,z.house.y/4-10,16,10)}
+ }
+ for(let y=0;y<710;y+=2){if(y>=314&&y<446)continue;
+  const x=1040+55*Math.sin((y-380)/115),r=O27World.riverWidth(y,w);
+  q.fillStyle='#236088';q.fillRect((x-r)/4,y/4,r/2,1)
+ }
+ for(const [a,b] of w.roads){
+  const trail=a==='forest'&&b==='camp';
+  q.lineWidth=trail?3:6;q.strokeStyle=trail?'#8fba89':'#66758b';q.beginPath();
+  for(let i=0;i<=70;i++){const [x,y]=O27World.roadAt(a,b,i/70,w);q.lineTo(x/4,y/4)}q.stroke()
+ }
+ for(const lane of w.lanes||[]){q.beginPath();q.strokeStyle='#627081';q.lineWidth=2;for(const [x,y] of lane)q.lineTo(x/4,y/4);q.stroke()}
+ const end=Math.round(O27World.riverWidth(380,w)/2+29)*2;
+ q.fillStyle='#ccae77';q.fillRect(260-end/4,314/4,end/2,132/4);
+ for(const o of w.objects)if(!o.broken){if(o.type==='wall'||o.type==='crack'){q.fillStyle=o.type==='crack'?'#9b7180':'#786f73';const vertical=o.axis==='v';q.fillRect((o.x-(vertical?8:29))/4,(o.y-(vertical?29:8))/4,(vertical?16:58)/4,(vertical?58:16)/4)}else{q.fillStyle=o.type==='tree'?'#41735d':o.type==='house'?'#876057':'#555465';q.beginPath();q.arc(o.x/4,o.y/4,o.r/5,0,Math.PI*2);q.fill()}}
+ for(let z of w.zones){const yy=z.y/4-(z.id==='bridge'?24:12);q.strokeStyle='#081c35';q.lineWidth=4;q.strokeText(z.name,z.x/4,yy);q.fillStyle='#e2f1ff';q.fillText(z.name,z.x/4,yy)}for(let a of [...s.party,w.rescue,...s.enemies.filter(e=>e.boss)])if(a){q.fillStyle=a.boss?'#ff7764':a===w.rescue?'#64fdd0':'#ffda81';q.fillRect(a.x/4-4,a.y/4-4,8,8)}q.restore();q.strokeStyle='#ffdc88';q.lineWidth=2;q.beginPath();q.arc(300,200,9,0,Math.PI*2);q.stroke();for(const [p,txt,col] of [[w.camp,'营地','#ffcb66'],[w.rescue,'救援','#64fdd0'],[s.enemies.find(e=>e.boss),'首领','#ff8f75']])if(p){let x=(p.x-m.x)/4,y=(p.y-m.y)/4,k=Math.max(Math.abs(x)/268,Math.abs(y)/175);if(k>1){q.fillStyle=col;q.fillText(txt,300+x/k,203+y/k)}}}
+function report(){
+ return '<details><summary>战斗统计与救援经过</summary><div class="list">'+s.party.map(m=>'<div><b>'+N[m.defId]+'</b>　普攻 '+m.casts+' 次　宝具 '+(m.npCount||0)+' 次　伤害 '+Math.round(m.damageDealt||0)+'　击败 '+(m.lastHits||0)+'</div>').join('')+
+ s.world.history.map(o=>'<div>'+sec(o.at)+'　救下 '+o.count+' 人　'+esc(o.reward)+'</div>').join('')+'</div><p class="sub">全队承受 '+Math.round(s.stats.damageTaken)+' 点伤害　·　剩余令咒 '+s.seals+' 划　·　'+esc(s.world.weather)+'，'+esc(s.world.branch)+'</p></details>'
+}
+function result(){
+ let win=s.phase==='victory',cause=s.damageLog.at(-1),stats=s.stats,w=s.world;
+ if(win)history.won++;
+ history.records=[...new Set([...history.records,...s.records])];store('history',history);store('save',null);
+ const title=win?'特异点修复':s.phase==='dead'?'队长倒下了':'作战超时';
+ const detail=win?'龙旗落下，灵脉归于平静。':s.phase==='dead'?'最后一击　'+(cause?esc(Art.enemies[cause.source]||cause.reason)+'　−'+cause.amount.toFixed(1):'来源未记录'):'八分钟已过，终战仍未结束。';
+ show('result','<div class="panel"><div class="label">奥尔良　/　'+sec(s.time)+'　·　种子 '+s.seed+'</div><h2>'+title+'</h2><p>'+detail+'</p><div class="rule"></div><div class="row between"><span>击败 <b>'+s.kills+'</b>　格挡 <b>'+stats.blocked+'</b>　伤害 <b>'+Math.round(stats.damage)+'</b></span><span>守军幸存 <b>'+w.soldiers.filter(o=>o.hp>0).length+'</b> / '+w.soldiers.length+'　营地 <b>'+w.camp.level+'</b> 阶　地物破坏 <b>'+w.objects.filter(o=>o.broken).length+'</b></span></div><div class="list">'+s.records.slice(-3).map(o=>'<div>◆ '+esc(o)+'</div>').join('')+'</div>'+report()+'<details><summary>队伍与首领战</summary>'+partyView()+'<div class="list">'+Object.entries(s.boss.spawned).map(([k,v])=>'<div>'+Art.enemies[k]+'　'+sec(v)+' → '+(s.boss.defeated[k]!=null?sec(s.boss.defeated[k]):'尚未击败')+'</div>').join('')+'</div></details><details><summary>伤害记录</summary>'+damageView()+'</details><div class="row">'+button('retry','同一种子重开','gold')+button('select','换队长')+button('home','章节页')+button('freeze','查看最后一帧')+'</div></div>');
+ sound(win?810:180,.7)
+}
+function sync(){
+ if(s.phase==='choice'){sound(740,.3,'sine',.04,990);choices()}
+ else if(s.phase==='paused'){save();pausePage()}
+ else if(s.phase==='running'){show('run','');save()}
+ else result()
+}
+function pause(){if(!s)return;if(mode==='run'&&game.pause(true))sync();else if(mode==='paused'&&game.pause(false))sync()}
+const root=document.documentElement;
+const fullElement=()=>document.fullscreenElement||document.webkitFullscreenElement;
+const inApp=()=>navigator.standalone===true||matchMedia('(display-mode: standalone)').matches||matchMedia('(display-mode: fullscreen)').matches;
+function fullButton(){
+ return button('fullscreen',fullElement()?'退出全屏':'全屏','screenToggle');
+}
+let pendingFull=false, locked=false, settleTimer;
+function syncScreen(){
+ const active=!!fullElement();
+ if(!active&&locked){try{screen.orientation.unlock()}catch{}locked=false}
+ for(const el of document.querySelectorAll('[data-act="fullscreen"]')){
+  el.textContent=active?'退出全屏':'全屏';
+  el.setAttribute('aria-label',active?'退出全屏':'进入全屏');
+  el.setAttribute('aria-pressed',String(active));
+  el.hidden=!active&&inApp();
+ }
+}
+function screenHelp(){
+ if(fullElement())return;
+ if(mode==='run')pause();
+ const ios=/iPad|iPhone|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+ $('screenGuide').textContent=ios?
+ '当前浏览器没有开启全屏。用 Safari 打开，点「分享」→「添加到主屏幕」，再从主屏幕启动游戏。':
+ '当前浏览器没有开启全屏。可以在浏览器菜单中选择「安装应用」或「添加到主屏幕」，再从桌面图标打开。';
+ $('screenHelp').hidden=false;
+ $('closeHelp').focus({preventScroll:true});
+}
+function screenChanged(){
+ clearTimeout(settleTimer);
+ if(fullElement())$('screenHelp').hidden=true;
+ syncScreen();queueResize()
+}
+async function fullscreen(){
+ if(pendingFull)return;
+ pendingFull=true;
+ try{
+  if(fullElement()){
+   const leave=document.exitFullscreen||document.webkitExitFullscreen;
+   if(leave)await leave.call(document)
+  }else{
+   if(root.requestFullscreen)await root.requestFullscreen({navigationUI:'hide'});
+   else if(root.webkitRequestFullscreen)await root.webkitRequestFullscreen();
+   else return screenHelp();
+   if(!fullElement())settleTimer=setTimeout(screenHelp,1200);
+   if(fullElement()&&matchMedia('(pointer:coarse)').matches&&screen.orientation?.lock){
+    screen.orientation.lock('landscape').then(()=>{
+     if(fullElement())locked=true;
+     else screen.orientation.unlock()
+    }).catch(()=>{})
+   }
+  }
+ }catch{if(!fullElement())screenHelp()}
+ finally{pendingFull=false;syncScreen();queueResize()}
+}
+
+function toggle(id){if(id==='classic'&&mode==='gallery'){settings[id]=!settings[id];gallery(true);return}settings[id]=!settings[id];if(s)Art.render(canvas,s,{...settings,debug:inspect});store('prefs',settings);if(mode==='home')home();else if(mode==='paused')pausePage()}
+function act(str){
+ if(str==='fullscreen')return fullscreen();
+ unlock();sound(595,.07);let [k,v,z]=str.split(':');
+ if(k==='toggle')toggle(v);
+ else if(k==='home')home();
+ else if(k==='load'){const snapshot=read('save');if(snapshot)launch({snapshot})}
+ else if(k==='select')select(true);
+ else if(k==='log'||k==='guide')info(k==='log');
+ else if(k==='world'){scenery=7;mapSeed=1217;clockOverride=null;gallery()}
+ else if(k==='newland'){mapSeed=mapSeed===1217?1276:mapSeed===1276?1262:mapSeed===1262?1269:(Date.now()>>>0)||1217;clockOverride=null;study=null;epoch=performance.now();gallery(true)}
+ else if(k==='clock'){clockOverride=v==='auto'?null:+v;epoch=performance.now();gallery(true)}
+ else if(k==='atlasRun'){hero=galleryId;settings.classic=false;study=null;launch({leader:hero,seed:mapSeed,difficulty,scenario:'free'})}
+ else if(k==='gallery'){scenery=0;gallery()}else if(k==='duel'){scenery=6;galleryId='jalter';gallery()}
+ else if(k==='scene'){scenery=+v;epoch=performance.now();if(scenery===6){galleryId='jalter';settings.classic=false;clockOverride=null}if(scenery>=7)settings.classic=false;gallery(true)}
+ else if(k==='row'){galleryId=v;gallery(true)}
+ else if(k==='difficulty'){difficulty=v;home()}
+ else if(k==='hero'){hero=v;select(true)}
+ else if(k==='random'){hero=heroes[Math.floor(Math.random()*heroes.length)];const p=H.pools[hero].filter(k=>!k.need);skill=p[Math.floor(Math.random()*p.length)].id;select()}
+ else if(k==='skill'){skill=H.pools[hero].filter(o=>!o.need)[+v].id;const h=document.querySelector('.shelf').scrollTop,k=sheet.scrollTop;select();document.querySelector('.shelf').scrollTop=h;sheet.scrollTop=k}
+ else if(k==='start')launch({leader:hero,skill,difficulty,seed:first?1217:Date.now()>>>0,scenario:'free'}),first=false;
+ else if(k==='retry')launch({leader:hero,skill:s.startSkill||skill,difficulty,seed:s.seed,scenario:s.scenario});
+ else if(k==='resume')pause();
+ else if(k==='leave'){save();if(noSave)pausePage();else home()}
+ else if(k==='pick'){if(game.choose(+v))sync()}
+ else if(k==='seal'){if(game.seal(v,+z)){save();pausePage()}}
+ else if(k==='freeze'){sheet.classList.add('freeze');sheet.querySelector('.panel').hidden=true;sheet.insertAdjacentHTML('beforeend',button('back','返回结算','gold'))}
+ else if(k==='back'){sheet.classList.remove('freeze');sheet.querySelector('.panel').hidden=false;sheet.lastChild.remove()}
+}
+sheet.onclick=e=>{const el=e.target.closest('button[data-act]');if(el&&!el.disabled)act(el.dataset.act)};
+window.addEventListener('resize',queueResize);
+window.visualViewport?.addEventListener('resize',queueResize);
+document.addEventListener('fullscreenchange',screenChanged);
+document.addEventListener('webkitfullscreenchange',screenChanged);
+$('fullscreen').onclick=fullscreen;
+$('closeHelp').onclick=()=>{$('screenHelp').hidden=true};
+resize();syncScreen();
+onkeydown=e=>{
+ if(e.repeat)return;
+ if(!$('screenHelp').hidden){if(e.code==='Escape')$('screenHelp').hidden=true;return}
+ if(e.code==='KeyP'||e.code==='Escape'){if(mode==='run'||mode==='paused')pause();else if(mode==='info'||mode==='select'||mode==='gallery')home();return}
+ if(e.code==='KeyV'&&mode==='gallery'&&scenery<7){toggle('classic');return}
+ if(e.code==='KeyM')return toggle('silent');
+ if(mode==='choice'&&/^[123456]$/.test(e.key)){act('pick:'+(+e.key-1));return}
+ if(mode!=='run')return;keys.add(e.code);if(e.code.startsWith('Arrow'))e.preventDefault()
+};
+onkeyup=e=>keys.delete(e.code);
+function background(){clear();if(mode==='run')pause()}
+document.addEventListener('visibilitychange',()=>{if(document.hidden)background()});window.addEventListener('blur',background);window.addEventListener('pagehide',save);
+canvas.onpointerdown=e=>{
+ if(mode!=='run'||stick)return;unlock();canvas.setPointerCapture(e.pointerId);
+ const x=settings.fixed?(settings.right?canvas.clientWidth-100:100):e.clientX,y=settings.fixed?canvas.clientHeight-98:e.clientY;
+ stick={id:e.pointerId,x,y,dx:0,dy:0};$('joy').style.cssText='display:block;left:'+(x-57)+'px;top:'+(y-57)+'px';canvas.onpointermove(e)
+};
+canvas.onpointermove=e=>{
+ if(stick?.id!==e.pointerId)return;
+ const x=e.clientX-stick.x,y=e.clientY-stick.y,r=Math.hypot(x,y),scale=Math.max(r,38);
+ stick.dx=r<6?0:x/scale;stick.dy=r<6?0:y/scale;
+ $('joy').firstChild.style.transform='translate('+stick.dx*38+'px,'+stick.dy*38+'px)'
+};
+canvas.onpointerup=canvas.onpointercancel=canvas.onlostpointercapture=e=>{if(stick?.id===e.pointerId)clear()};
+function vector(){
+ if(stick)return {x:stick.dx,y:stick.dy};
+ const hit=(a,b)=>+(keys.has(a)||keys.has(b));
+ return {x:hit('KeyD','ArrowRight')-hit('KeyA','ArrowLeft'),y:hit('KeyS','ArrowDown')-hit('KeyW','ArrowUp')}
+}
+const views=[['浅滩',1086,520,163],['旧井',1216,863,11],['麦田',529,1100,50],['林缘',476,423,101],['双塔',2050,800,185],['废街',1830,1150,328],['灵脉',1140,478,370],['城郊',1200,860,18],['外野',-1210,1250,112]];
+let mapSeed=1217,clockOverride=null,scenery=0,galleryId='medusa',study,epoch=0,beforeGallery=false;
+function gallery(keep=false){
+ if(!keep){epoch=performance.now();beforeGallery=settings.classic;clockOverride=null;mapSeed=1217;settings.classic=false;galleryId=scenery===6?'jalter':hero}
+ if(!study||study.seed!==mapSeed||study.party[0].defId!==galleryId){
+  study=O27Core.create({leader:galleryId,seed:mapSeed}).state;
+  study.enemies=[];study.fx=[];study.drops=[];study.world.camp.lit=true;study.world.camp.level=3
+ }
+ const atlas=scenery>=7;
+ const hourRain=study.world.weather==='昨夜下雨'?18:study.world.weather==='旱天'?342:200;
+ const hourFog=study.world.weather==='昨夜下雨'?100:study.world.weather==='旱天'?185:18;
+ const foot=atlas?'<div class="row maprow">'+button('newland','更换种子')+button('clock:auto','自动昼夜',clockOverride==null?'on':'')+[[hourFog,'薄雾'],[123,'白昼'],[hourRain,'阵雨'],[239,'黄昏'],[355,'深夜']].map(([v,title])=>button('clock:'+v,title,clockOverride===v?'on':'')).join('')+button('atlasRun','从营地出击','on')+'</div><small id="worldInfo"></small>':'';
+ show('gallery','<div class="studyLine top">'+button('home','返回章节')+'<div class="studyNav">'+views.map(([name],i)=>button('scene:'+i,name,scenery===i?'on':'')).join('')+'</div>'+(atlas?'':button('toggle:classic',settings.classic?'V27　→　看新版':'V30　→　看旧版'))+'</div><div class="studyLine bottom">'+(atlas?foot:'<div class="studyNav">'+heroes.map(id=>button('row:'+id,face(id),id===galleryId?'on':'')).join('')+'</div><small>'+N[galleryId]+(scenery===6?'　·　左侧我方　/　右侧首领　·　半血吸收灵脉':'　·　环境预览　/　V 对照')+'</small>')+'</div>','gallery')
+}
+function playStudy(ms){
+ const sec=Math.max(0,(ms-epoch)*.001),[,x,y,start]=views[scenery],m=study.party[0];
+ const ph=sec%6.4,run=ph>3.3&&ph<5.1;
+ study.cameraFocus={x,y};study.time=start+sec;m.x=x;m.y=y;m.angle=0;m.moving=run;m.dir23=0;m.phase23=(sec*1.8)%1;
+ Wild30.stream(study);if(scenery>=7){
+  m.moving=false;study.enemies=[];study.time=clockOverride==null?(sec*16)%480:clockOverride+sec%10;
+  const air=O27World.climate(study.world,study.time);
+  $('worldInfo').textContent='种子 '+mapSeed+'　·　'+study.world.branch+'　·　'+air.hour+' '+air.phase+' / '+air.sky+'　·　'+N[galleryId];
+  Art.render(canvas,study,{...settings,overview:scenery===7,debug:false});return
+ }
+ if(clockOverride!=null&&scenery!==6)study.time=clockOverride+sec%10;
+ if(run){let a=(ph-3.3)*Math.PI*2/1.8;m.x+=78*Math.sin(a);m.y+=35*(1-Math.cos(a));m.angle=Math.atan2(35*Math.sin(a),78*Math.cos(a));m.dir23=(8+Math.round(m.angle*4/Math.PI))%8;let dist=0;for(let i=0;i<32;i++){const b=(i+.5)*a/32;dist+=Math.hypot(78*Math.cos(b),35*Math.sin(b))*a/32}m.phase23=dist/CS.Motion23.strideFor(galleryId)%1}
+ study.enemies=[];
+ if(scenery===6){
+  const u=Math.max(0,sec%12);
+  const delta=Math.PI/4, length=86, stride=CS.Motion23.strideFor(galleryId);
+  const laps=Math.min(4,Math.max(0,(u-.7)*(m.speed||310)/(8*length)));let dir=Math.min(7,Math.floor((laps%1)*8)),v=(laps%1)*8-dir;
+  let dx=0,dy=0;for(let i=0;i<=dir;i++){let d=length*(i===dir?v:1);dx+=Math.cos(i*delta)*d;dy+=Math.sin(i*delta)*d}
+  m.x=x-177+dx-length*.5;m.y=y+17+dy-length*1.2071;
+  m.dir23=dir;m.flip23=dir>=3&&dir<=5;m.moving=laps>0&&laps<4;m.phase23=(laps*8*length/stride)%1;
+  study.enemies=[{type:'rulerAlter',uid:778,boss:true,hp:u<4?100:49,maxHp:100,state:u>=4&&u<5.8?'absorb':'walk',angle:Math.PI,x:x+161,y:y+45,moving:false,absorbAt:u>=4?study.time-u+4:null,empowered:u>=5.8}];
+ }
+ m.np=42;m.unsealed=false;Art.render(canvas,study,{...settings,debug:false})
+}
+let notes={};
+function feedback(){
+ const now=s.time;
+ for(const o of s.fx){
+  if(o.actionId<=seen||o.start>now)continue;
+  let id=o.danger?'danger':o.kind;
+  if(now-(notes[id]??-1)<.12)continue;
+  notes[id]=now;
+  if(o.kind==='poison')sound(119,.53,'sine',.051,192);
+  else if(o.kind==='breath')sound(334,.42,'triangle',.05,73);
+  else if(o.danger)sound(226,.17,'triangle',.044,480);
+  else if(id==='chain')sound(1380,.08,'sine',.026,520);
+  else if(id==='heal'||id==='rescue'||id==='ascend')sound(667,.42,'sine',.04,1100);
+  else if(id==='pegasus'||id==='ward'||id==='light')sound(390,.42,'triangle',.035,840);
+  else sound(260,.08,'triangle',.02,80)
+ }
+ seen=s.seq;
+ if(s.party[0].hitAt>hit){hit=s.party[0].hitAt;sound(106,.17,'sawtooth',.04,36)}
+}
+function frame(ms){
+ if(mode==='run'){
+  s.viewW=canvas.width;s.viewH=canvas.height;game.step(Math.max(0,Math.min(.12,(ms-prev)/1000)),vector());
+  Art.render(canvas,s,{...settings,debug:inspect});feedback();updateHud();
+  if(s.phase==='victory'){store('save',null);
+    mode='outro';const start=ms,final=s;
+    const fall=stamp=>{if(mode!=='outro'||s!==final)return;const age=Math.max(0,(stamp-start)/1000);Art.render(canvas,s,{...settings,fall:age});if(age<.64)requestAnimationFrame(fall);else{sync();requestAnimationFrame(frame)}};
+    requestAnimationFrame(fall);return
+  }else if(s.phase!=='running')sync();else if(s.time-lastSave>12)save()
+ }else if(mode==='select')Art.preview($('sample'),hero,ms/1000);else if(mode==='gallery')playStudy(ms)
+ prev=ms;requestAnimationFrame(frame)
+}
+window.APP={pause,launch,act,fullscreen,get game(){return game},get mode(){return mode},get state(){return s}};
+Art.ready.then(()=>{home();const id=qs.get('hero'),test=qs.get('scenario');if(heroes.includes(id)||['A','B','C'].includes(test))launch({leader:id,skill:qs.get('card'),seed:+qs.get('seed')||1217,difficulty,scenario:test||'free'});requestAnimationFrame(frame)}).catch(OrleansBoot.fatal);
+})();
+
