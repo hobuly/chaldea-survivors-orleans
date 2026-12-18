@@ -1163,71 +1163,62 @@ function indicators(m,s){
  if(m.path?.end>t){const z=m.path;path([z.a.x,z.a.y,z.b.x,z.b.y],'#ffda771d',m.defId==='artoria'?184:142)}
 }
 let xpShard;
-// All damaging ground keeps its true circle even if every decorative slot is
-// taken. Skill anchors come from the locked attack geometry, never proximity
-// to the current boss. Wind is a direction, unlike the old animation clock.
-const fires32=[],slots32=[],view32={};
+// Ground fire uses the passed side32fx v5 (continuous lines, scorch, after-smoke).
+// w.fires stays the damage source; v5 state is render-only and never written back.
+// Skill anchors come from the locked attack geometry, never from the current boss.
+const view32={};
+let fireLast32=[],fireWorld32=null,burnChunks32=new Map(),fireS32=null;
+function fireReset32(s){
+ if(fireWorld32===s.world)return;
+ fireWorld32=s.world;fireLast32=[];burnChunks32.clear();
+}
+function burnAt32(x,y,time){
+ const rec=burnChunks32.get(floor(x/512)+','+floor(y/512));
+ return rec?rec.burn.burnAt(x,y,time):0;
+}
 function firePass(s,visible){
- const m=s.party[0],fires=s.world.fires;
- fires32.length=0;
- function add(id,x,y,r,kind,power,priority,cell){
-  if(x<camX-r*2.5||x>camX+vw+r*2.5||y<camY-r*1.5||y>camY+vh+3.5*r)return;
-  const n=fires32.length,v=slots32[n]??={};
-  v.id=id;v.x=x;v.y=y;v.r=r;v.kind=kind;v.power=power;
-  v.start=cell?.start;v.hit=cell?.hit;v.end=cell?.end;v.source=cell?.source;
-  v.score=priority*1e7+floor(((x-m.x)**2+(y-m.y)**2)/16384);
-  fires32.push(v)
- }
- for(const o of fires)if(visible(o)&&t<o.end){
-  if(o.kind==='steam'){
-   oval(o.x,o.y,o.r,o.r,'#b4e9ef33');oval(o.x,o.y,o.r,o.r,'#b8d4d7',2);
-   if(!low)for(let j=0;j<6;j++)box(o.x+sin(o.x+j*9)*o.r*.6,o.y-frac(t*.94+j*.17)*38,6,8,'#ddf5fe70');
-   continue
-  }
-  const kind=o.flame||'fire';
-  if(t>=o.hit)oval(o.x,o.y,o.r,o.r,kind==='black'?'#4c0b39a0':'#a6382480');
-  add(o.actionId,o.x,o.y,min(54,o.r),kind,clamp(.4+o.r*.009,0,1),1,o)
- }
- for(const z of s.fx){
-  if(t<z.hit||t>=z.end||t<z.start)continue;
-  const k=z.kind,age=t-z.hit,amt=clamp((z.end-t)*6,0,1);
-  if(k==='brand'||k==='curseBurst'&&z.shape==='ring'){
-   const hero=!z.foe;
-   add(z.actionId,z.x,z.y,min(hero?29:46,z.radius*(hero?.34:.65))*(.76+.24*amt),'black',amt*(hero?.62:.95),hero?2:0)
-  }else if(k==='breath'||k==='scorch'){
-   const dragon=k==='breath',speed=clamp(age*6+.18,0,1);
-   const n=low?5:9;
-   for(let j=0;j<n;j++){
-    const h=z.angle+((j*3.82%5)-2.5)*z.arc*.145;
-    const d=z.radius*(.22+.6*((j*7)%n)/(n-1))*speed;
-    if(z.blocks?.some(b=>Math.hypot(b.x-z.x,b.y-z.y)<d&&cos(Math.atan2(b.y-z.y,b.x-z.x)-h)>cos(.18)))continue;
-    add(z.actionId+'f'+j,z.x+d*cos(h),z.y+d*sin(h),(dragon?42:33)*(.8+.2*amt),dragon?'dragon':'black',amt*.9,0)
+ fireReset32(s);fireS32=s;
+ const fires=s.world.fires;
+ if(window.Particles32&&Particles32.fromWorld){
+  // Feed w.fires every frame, including the empty array, so v5 keeps its 3.2 s tail.
+  fireLast32=Particles32.fromWorld(fires,fireLast32,t);
+  if(fireLast32.length&&Particles32.makeScorch){
+   const touched=new Set();
+   for(const e of fireLast32){
+    if(e.source==null||!Number.isFinite(e.x+e.y))continue;
+    for(let cy=floor((e.y-40)/512);cy<=floor((e.y+40)/512);cy++)for(let cx=floor((e.x-40)/512);cx<=floor((e.x+40)/512);cx++){
+     const key=cx+','+cy;
+     if(!burnChunks32.has(key))burnChunks32.set(key,{x:cx*512,y:cy*512,burn:Particles32.makeScorch({x:cx*512,y:cy*512,w:512,h:512})});
+     touched.add(key);
+    }
    }
-  }else if(k==='fury'){
-   const n=low?6:10,r=z.inner+(z.radius-z.inner)*clamp(age*6,.15,.92);
-   for(let j=0;j<n;j++){
-    const a=z.angle+z.gap*.5+(j+.5)*(TAU-z.gap)/n;
-    add(z.actionId+'r'+j,z.x+r*cos(a),z.y+r*sin(a),29,'black',amt,0)
-   }
-  }else if(k==='flame'&&Number.isFinite(z.x2)){
-   add(z.actionId,z.x2,z.y2,20,'fire',.62*amt,2)
+   for(const key of touched)burnChunks32.get(key).burn.add(fireLast32);
   }
+  for(const rec of burnChunks32.values())if(rec.x+512>camX&&rec.x<camX+vw&&rec.y+512>camY&&rec.y<camY+vh)rec.burn.draw(c,t);
  }
- if(fires32.length&&window.Particles32){
-  const cap=Math.min(low?9:18,Particles32.maxEmitters||18);
-  if(fires32.length>cap){fires32.sort((a,b)=>a.score-b.score);fires32.length=cap}
-  const front=s.world.fronts.find(f=>f.left>0&&visible(f,400));
-  const drift=front ? .5*cos(front.dir*TAU/4) : .35*sin(t*.48+s.seed%19);
-  Object.assign(view32,{time:t,low,wind:drift+.12*sin(t*1.31),camX,camY,vw,vh});
-  Particles32.draw(c,fires32,view32)
+ // v5 filters steam; the ground wash for quenched patches stays on the stock path.
+ for(const o of fires)if(o.kind==='steam'&&t<o.end&&visible(o,o.r+4)){
+  oval(o.x,o.y,o.r,o.r,'#b4e9ef33');oval(o.x,o.y,o.r,o.r,'#b8d4d7',2);
+  if(!low)for(let j=0;j<6;j++)box(o.x+sin(o.x+j*9)*o.r*.6,o.y-frac(t*.94+j*.17)*38,6,8,'#ddf5fe70');
  }
+ if(!window.Particles32||!Particles32.draw||!fireLast32.length)return;
+ const front=s.world.fronts.find(f=>f.left>0&&visible(f,400));
+ const drift=front&&Number.isFinite(front.dir)?.5*cos(front.dir*TAU/4):.35*sin(t*.48+s.seed%19);
+ Object.assign(view32,{time:t,low,wind:clamp(drift+.12*sin(t*1.31),-1,1),camX,camY,vw,vh,glow:!low});
+ Particles32.draw(c,fireLast32,view32);
 }
 function fireEdges(s,visible){
- for(const o of s.world.fires)if(o.kind!=='steam'&&t<o.end&&visible(o,o.r+4)){
+ for(const o of s.world.fires){
+  if(o.kind==='steam'||t>=o.end||!visible(o,o.r+4))continue;
   const r=o.r,wait=o.hit>t;
-  oval(o.x,o.y,r,r,'#501526d9',4);oval(o.x,o.y,r,r,wait?'#ffb865':'#ff9152',2);
-  if(wait){const h=r*clamp((o.hit-t)/.6,0,1);oval(o.x,o.y,h,h,'#fff3b5',1.5)}
-  else for(let i=0;i<4;i++)box(o.x-2+r*cos(i*TAU/4),o.y-2+r*sin(i*TAU/4),4,4,'#ffe68d')
+  if(wait){
+   oval(o.x,o.y,r,r,'#501526d9',4);oval(o.x,o.y,r,r,'#ffb865',2);
+   const h=r*clamp((o.hit-t)/.6,0,1);if(h>0)oval(o.x,o.y,h,h,'#fff3b5',1.5);
+  }else{
+   // Live fire: 1.5px dashed danger radius only; the bright orange glow ring is gone.
+   c.save();c.setLineDash([4,7]);c.lineDashOffset=-t*7;c.strokeStyle='#ffc07a8c';c.lineWidth=1.5;
+   c.beginPath();c.arc(o.x,o.y,r,0,TAU);c.stroke();c.restore();
+  }
  }
 }
 function render(canvas,s,options={}){
@@ -1323,6 +1314,8 @@ function render(canvas,s,options={}){
   if(r.otherX){oval(r.otherX,r.y,rr,rr,'#6bf4eb',2);star(r.otherX,r.y,10,'#8afae2')}
   label((down?'扶起守军':r.name)+' · '+Math.ceil((down?r.downUntil:r.until)-t)+'s',r.x,r.y-rr-15,16,down?'#ffb899':'#bafdfa');box(r.x-45,r.y+37,90,6,'#172639');box(r.x-45,r.y+37,90*r.progress,6,'#98ffe4');soldier(r)}
  Art30.decals(s,visible);
+ if(window.AllFXField)window.AllFXField.draw(c,s,{time:t,low,visible});
+ if(window.AllFX&&AllFX.drawEnemyBoss)AllFX.drawEnemyBoss(c,s,t,low,{x:camX,y:camY,w:vw,h:vh});
  for(const a of s.party)indicators(a,s);
  Art30.effects(s);Art30.lights(s);
  const drawables=[];
@@ -1368,12 +1361,13 @@ function render(canvas,s,options={}){
 
 c.save();box(camX,camY,vw+1,vh+1,'rgba(8,18,68,'+(night*.16+air.rain*.045)+')');box(camX,camY,vw+1,vh+1,'rgba(254,129,44,'+(dusk*.13)+')');c.restore();Art30.grade(s,visible);
  if(night>.12)for(const q of lamps)if(visible(q,120))aura(q.x,q.y,q.house?67:85,'#ff9833',night*(q.house?.23:.33*lamplight));
+ if(window.AllFXAfterglow&&AllFXAfterglow.draw)AllFXAfterglow.draw(c,s,t,low,{camX:camX,camY:camY,vw:vw,vh:vh});
  Art30.strikes(s);
  sky(s);Art30.pins(s);Art30.chains(s);
  if(r?.start)for(let e of s.enemies)if(e.rescueId===r.uid){const y=e.y-(e.height||0)-78;path([e.x-7,y-4,e.x,y+3,e.x+7,y-4],'#a3ffef',3)}
  Art30.hits(s,visible);Art30.stone(s,visible);Art30.confluence(s);blood31(m);
  fireEdges(s,visible);
- for(let o of s.fx)if(o.danger)effect(o,s);
+ for(let o of s.fx)if(o.danger){if(window.AllFX&&AllFX.claimDanger&&AllFX.claimDanger(c,o,s,t,low))continue;effect(o,s)}
  for(const e of s.enemies)if(e.vulnerableUntil>t&&visible(e)){
   const r=e.r+21+3*sin(t*12),x=e.x,y=e.y-15;
   for(const j of [-1,1]){
@@ -1399,7 +1393,9 @@ c.save();box(camX,camY,vw+1,vh+1,'rgba(8,18,68,'+(night*.16+air.rain*.045)+')');
   c.save();c.translate(x,y);c.rotate(angle);path([18,0,-8,-9,-3,0,-8,9],target.boss?'#ff965a':'#8ef6ed',0,true);c.restore();
   label(target.boss?'首领':target===r?'救援':'营地 · '+Math.round(Math.hypot(m.x-1200,m.y-860)/m.speed)+'秒',x,y-18,15)
  }
+ if(window.AllFXFeedback&&AllFXFeedback.drawWorld)AllFXFeedback.drawWorld(c,s,t,low,{camX:camX,camY:camY,vw:vw,vh:vh});
  c.restore()
+ if(window.AllFXFeedback&&AllFXFeedback.drawOverlay)AllFXFeedback.drawOverlay(c,s,t,low,{});
 }
 function preview(canvas,id,time){
  c=canvas.getContext('2d');c.imageSmoothingEnabled=false;c.clearRect(0,0,canvas.width,canvas.height);

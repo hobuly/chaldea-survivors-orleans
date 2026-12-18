@@ -1,7 +1,7 @@
 # 迦勒底幸存者 · 奥尔良
-[试玩 V32 军团与散兵](https://hobuly.github.io/chaldea-survivors-orleans/legion32/?v=32b) · [自由跑图](https://hobuly.github.io/chaldea-survivors-orleans/legion32/?v=32b&scene=walk)
+[试玩 V32 全特效](https://hobuly.github.io/chaldea-survivors-orleans/legion32/?v=32c) · [自由跑图](https://hobuly.github.io/chaldea-survivors-orleans/legion32/?v=32c&scene=walk)
 
-本次扩展了奥尔良的麦田、湖泊和林地。散兵从屏幕外赶来，军团仍然按波次压境。可从首页进入自由跑图，按 M 或点总图前往地标。
+本次更新接入九位从者普攻/强化/技能/被动/宝具、敌方与 Boss、场地及战斗反馈的全特效层；奥尔良的麦田、湖泊和林地、散兵增援与军团波次保留。可从首页进入自由跑图，按 M 或点总图前往地标。
 
 ## 历史版本
 

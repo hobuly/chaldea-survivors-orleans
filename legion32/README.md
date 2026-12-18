@@ -1,9 +1,9 @@
 # 迦勒底幸存者 · 奥尔良
-[在浏览器中游玩](https://hobuly.github.io/chaldea-survivors-orleans/legion32/?v=32b)
+[在浏览器中游玩](https://hobuly.github.io/chaldea-survivors-orleans/legion32/?v=32c)
 
-非官方、非商业同人试玩。V32 军团试炼 · 奥尔良扩图版。开局正面 100 人，侧翼 50 人，靠近敌人会持续掉血。与旧版独立存档。手机建议横屏，单指拖动移动，自动攻击。战斗右上角可进入全屏，点右上角暂停。可在首页选择精简特效。进度保存在当前浏览器中。
+非官方、非商业同人试玩。V32 军团试炼 · 奥尔良扩图版 · 全特效返回。九位从者普攻/强化/技能/被动/宝具，敌方与 Boss、场地和战斗反馈已接入 AllFX；精简档保留。开局正面 100 人，侧翼 50 人，靠近敌人会持续掉血。与旧版独立存档。手机建议横屏，单指拖动移动，自动攻击。战斗右上角可进入全屏，点右上角暂停。可在首页选择精简特效。进度保存在当前浏览器中。
 
-[自由跑图](https://hobuly.github.io/chaldea-survivors-orleans/legion32/?v=32b&scene=walk) 支持全图传送、天气与昼夜切换，独立于章节进度。正式战斗中，散兵会从视野外持续增援，行军途中留意前方与两侧。
+[自由跑图](https://hobuly.github.io/chaldea-survivors-orleans/legion32/?v=32c&scene=walk) 支持全图传送、天气与昼夜切换，独立于章节进度。正式战斗中，散兵会从视野外持续增援，行军途中留意前方与两侧。
 
 [素材来源和致谢](CREDITS.md) · [章节素材](assets/fgo/README.md) · [头像来源](assets/portraits/SOURCES.md)
 

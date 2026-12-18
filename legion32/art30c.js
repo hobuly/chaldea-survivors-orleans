@@ -390,6 +390,7 @@ function swordLight(b,len,u){
 const beamMap=new Map();
 function beamScan(s){
  for(const o of s.fx){
+  if(window.AllFX&&AllFX.shouldSkipStockBeam&&AllFX.shouldSkipStockBeam(o,s))continue;
   if((o.kind!=='light'&&o.kind!=='black')||(o.width||0)<180||!Number.isFinite(o.x2+o.y2)||beamMap.has(o.actionId))continue;
   beamMap.set(o.actionId,{kind:o.kind,x:o.x,y:o.y,x2:o.x2,y2:o.y2,w:o.width,start:o.start,seed:o.actionId});
  }
@@ -603,12 +604,14 @@ function embers(s){
  const now=t(),c=C();
  if(low()){tails.clear();return}
  for(const o of s.fx){
+  if(window.AllFX&&AllFX.skipEmberTail&&AllFX.skipEmberTail(o,s))continue;
   if(o.danger||o.start>now||o.hit>=o.end||tails.has(o.actionId))continue;
   const k=o.kind,d=o.shape==='line'?(k==='fire'&&o.width>=190?.45:k==='pegasus'&&o.width>=95?.37:0):
      o.shape==='ring'?(k==='bloom'&&o.radius>=450?.45:k==='concert'&&o.radius>=400?.36:k==='curseBurst'&&o.radius===198?.32:0):0;
   if(d)tails.set(o.actionId,{...o,d})
  }
  for(const [id,o] of tails){
+  if(window.AllFX&&AllFX.skipEmberTail&&AllFX.skipEmberTail(o,s)){tails.delete(id);continue}
   const u=(now-o.end)/o.d;
   if(u>=1){tails.delete(id);continue}
   if(u<-.35)continue;
@@ -799,6 +802,7 @@ function pass(s,strike){
    continue
   }
   const {x,y}=o;if(t()<o.start||o.end<=t()||!Number.isFinite(x+y))continue;
+  if(window.AllFX&&AllFX.claim(c,o,t(),low(),s,!!strike))continue;
   if((k==='light'||k==='black')&&(o.width||0)>=180&&Number.isFinite(o.x2+o.y2))continue;   // 宝具光束：交给 beams()
   const dx=(o.x2??x)-x,dy=(o.y2??y)-y,L=hypot(dx,dy),shape=o.shape||(L?'line':'circle');
   if(strike!==(shape==='line'||shape==='beam'||shape==='band'||shape==='fan'||shape==='cone'))continue;
@@ -1314,7 +1318,7 @@ function hero(m,s,front){
   if(!low())for(let i=0;i<4;i++){const a=ang*1.7+i*TAU/4,d=8+16*(1-k);K.box(lx+cos(a)*d,ly+sin(a)*d,2,2,i%2?pal[2]:pal[1])}
  }
  // 出手：沿瞄准方向的月牙（美杜莎用锁链、术呆用杖光，不画月牙）；宝具：身周法阵与白芯
- if(act>0&&SWING[m.defId])swing(x,y-46,m.aimAngle||0,act,pal,m.actionKind==='np');
+ if(act>0&&SWING[m.defId]&&!(window.AllFX&&AllFX.suppressSwing&&AllFX.suppressSwing(m,s,t())))swing(x,y-46,m.aimAngle||0,act,pal,m.actionKind==='np');
  if(burst>0)sigilBurst(x,y-50,burst,pal);
  if(charged>.99&&!low()){c.globalAlpha=.5+.3*sin(tick*.7);c.lineWidth=1.4;c.strokeStyle=pal[1];c.setLineDash([5,6]);c.lineDashOffset=-tick*2;c.beginPath();c.ellipse(x,y+1,31,10,0,0,TAU);c.stroke();c.setLineDash([]);c.globalAlpha=1}
 }
