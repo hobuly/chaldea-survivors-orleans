@@ -1,9 +1,12 @@
-/* V32 AllFX hero module - castoria (术呆 / Castoria) - V4 FGO NP pass, pure render.
+/* V32 AllFX hero module - castoria (术呆 / Castoria) - V5 NP polish pass, pure render.
  * Motif family: astral orrery atlas (star-rails, crystal shards, rune cartouches, dew drops).
  * N/R/SR share 2px grid, teal under-strokes, aqua/gold star nodes, crystal kites and rune glyphs.
  * NP ward (radius 112, 2.1s) adds the five-beat Around Caliburn sequence: star-map seal ->
  * white-gold release flash -> upright blue/gold holy sword with astral halo -> star sea / ground
  * sparks / shockwaves -> residual broken halo and rising stars. Compact wards keep the shield form.
+ * V5 polish: seal ring lifts into the halo, the pillar and halo rings retract/open continuously into
+ * the afterglow, shock/petal/starfall entries ramp from zero, and clean 2px pale/gold edge lights,
+ * leading star particles with tails and extra ring layers join the existing motif.
  * No RNG, clock or state writes; deterministic hash only. Every alpha reaches 0 at u=1; low keeps
  * the seal, sword, halo, release flash and nameplate while cutting particles and flash strength.
  */
@@ -1371,15 +1374,48 @@
     ctx.restore();
   }
 
-  function npBrokenRing(ctx, r, rot, nSeg, gap, alpha, low) {
+  /* openK (0..1) widens the gaps so a ring dissolves into sparse arcs instead of cross-fading. */
+  function npBrokenRing(ctx, r, rot, nSeg, gap, alpha, low, openK) {
     if (alpha <= 0.004 || !(r > 4)) return;
+    openK = clamp(openK || 0, 0, 1);
+    var span = TAU / nSeg;
     for (var i = 0; i < nSeg; i++) {
-      var a0 = rot + i * TAU / nSeg + gap;
-      var a1 = rot + (i + 1) * TAU / nSeg - gap * 1.35;
+      var a0 = rot + i * span + gap + openK * span * 0.42;
+      var a1 = rot + (i + 1) * span - gap * 1.35 - openK * span * 0.52;
       if (a1 - a0 < 0.05) continue;
+      var inset = Math.min(0.03, (a1 - a0) * 0.20);
       arcRun(ctx, r, a0, a1, NP_PAL.ink, 0.84 * alpha, low ? 3.6 : 4.8);
-      arcRun(ctx, r, a0 + 0.014, a1 - 0.014, i % 2 ? NP_PAL.pale : NP_PAL.gold, 0.92 * alpha, low ? 1.6 : 2.0);
-      if (!low) arcRun(ctx, r, a0 + 0.035, a1 - 0.035, NP_PAL.core, 0.64 * alpha, 1.0);
+      arcRun(ctx, r, a0 + inset, a1 - inset, i % 2 ? NP_PAL.pale : NP_PAL.gold, 0.94 * alpha, low ? 1.6 : 2.0);
+      if (!low && a1 - a0 > inset * 2.6) arcRun(ctx, r, a0 + inset * 1.8, a1 - inset * 1.8, NP_PAL.core, 0.64 * alpha, 1.0);
+    }
+  }
+
+  /* Lightweight 4-point star head: dark diamond underlay, 2px gold/pale arms, white core.
+   * Used for leading particles (a full starNode costs six line loops per head). */
+  function npSpark(ctx, x, y, r, ang, alpha, low, gold) {
+    if (alpha <= 0.004 || r <= 1.2) return;
+    var ca = Math.cos(ang || 0), sa = Math.sin(ang || 0);
+    poly(ctx, [[x, y - r * 0.86], [x + r * 0.46, y], [x, y + r * 0.86], [x - r * 0.46, y]], NP_PAL.ink, 0.88 * alpha);
+    linePx(ctx, x - ca * r, y - sa * r, x + ca * r, y + sa * r, gold ? NP_PAL.gold : NP_PAL.pale, 0.94 * alpha, 2);
+    linePx(ctx, x + sa * r * 0.72, y - ca * r * 0.72, x - sa * r * 0.72, y + ca * r * 0.72, gold ? NP_PAL.goldHi : NP_PAL.whiteBlue, 0.90 * alpha, 2);
+    fillRectSnap(ctx, x, y, 2, 2, NP_PAL.core, 0.96 * alpha);
+    if (!low && r >= 4.4) fillRectSnap(ctx, x, y, 4, 2, NP_PAL.whiteBlue, 0.86 * alpha);
+  }
+
+  /* Elliptical layered broken ring: the seal->halo lift and other continuous bridges. */
+  function npMorphRing(ctx, cx, cy, rx, ry, rot, nSeg, gap, alpha, low, openK, gold) {
+    if (alpha <= 0.004 || !(rx > 3) || !(ry > 2)) return;
+    openK = clamp(openK || 0, 0, 1);
+    var span = TAU / nSeg, i;
+    for (i = 0; i < nSeg; i++) {
+      var a0 = rot + i * span + gap + openK * span * 0.42;
+      var a1 = rot + (i + 1) * span - gap * 1.35 - openK * span * 0.52;
+      if (a1 - a0 < 0.04) continue;
+      var inset = Math.min(0.03, (a1 - a0) * 0.20);
+      ellipseRun(ctx, rx, ry, 0, a0, a1, NP_PAL.ink, 0.80 * alpha, low ? 3.2 : 4.2);
+      ellipseRun(ctx, rx, ry, 0, a0 + inset, a1 - inset,
+        gold ? NP_PAL.gold : (i % 2 ? NP_PAL.pale : NP_PAL.gold), 0.94 * alpha, low ? 1.6 : 2.0);
+      if (!low && a1 - a0 > inset * 2.6) ellipseRun(ctx, rx, ry, 0, a0 + inset * 1.8, a1 - inset * 1.8, NP_PAL.core, 0.68 * alpha, 1.0);
     }
   }
 
@@ -1408,7 +1444,37 @@
       pts.push([Math.cos(a2) * rr, Math.sin(a2) * rr]);
     }
     poly(ctx, pts, NP_PAL.pale, 0.16 * alpha);
+    /* clean outer compass rim: thin gold/pale arcs with a white core line */
+    var nRim = low ? 2 : 4;
+    for (i = 0; i < nRim; i++) {
+      var rimA = rot * 0.62 + i * TAU / nRim + 0.10;
+      arcRun(ctx, R * 1.04, rimA, rimA + TAU / nRim - 0.30, NP_PAL.ink, 0.62 * alpha, 3.4);
+      arcRun(ctx, R * 1.04, rimA + 0.02, rimA + TAU / nRim - 0.34, NP_PAL.gold, 0.86 * alpha, 2);
+      if (!low) arcRun(ctx, R * 1.04, rimA + 0.10, rimA + TAU / nRim - 0.52, NP_PAL.core, 0.62 * alpha, 1);
+    }
+    /* constellation links: rim nodes tied to the inner 8-point star */
+    var nLink = low ? 3 : 8;
+    for (i = 0; i < nLink; i++) {
+      var lkA = rot + i * TAU / nLink + 0.16;
+      strokePx(ctx, [[Math.cos(lkA) * R * 0.61, Math.sin(lkA) * R * 0.61],
+        [Math.cos(lkA + PI / 8) * R * 0.30, Math.sin(lkA + PI / 8) * R * 0.30]],
+        i % 2 ? NP_PAL.gold : NP_PAL.pale, 0.44 * alpha, 2);
+    }
+    /* small centre square frame under the caster */
+    var sq = [], si;
+    for (si = 0; si < 4; si++) {
+      var sqA = rot * 0.55 + si * TAU / 4 + PI / 4;
+      sq.push([Math.cos(sqA) * R * 0.24, Math.sin(sqA) * R * 0.24]);
+    }
+    for (si = 0; si < 4; si++) {
+      var q0 = sq[si], q1 = sq[(si + 1) % 4];
+      strokePx(ctx, [q0, q1], NP_PAL.ink, 0.64 * alpha, 3);
+      strokePx(ctx, [q0, q1], si % 2 ? NP_PAL.pale : NP_PAL.goldHi, 0.72 * alpha, 2);
+    }
     ctx.restore();
+
+    /* centre star: white core + pale/gold arms, a clean anchor for the rising ring */
+    npSpark(ctx, 0, 0, clamp(R * 0.068, 4.2, 7.4), rot * 0.8, 0.90 * alpha, low, true);
 
     var groundRunes = low ? 3 : 8;
     for (i = 0; i < groundRunes; i++) {
@@ -1425,72 +1491,151 @@
     }
   }
 
-  /* Astral halo behind the sword: crossed orbits, broken star rings, nodes and crystal kites. */
-  function drawNpHalo(ctx, cx, cy, r, rot, alpha, low, aid) {
-    if (alpha <= 0.004 || !(r > 8)) return;
+  /* Astral halo behind the sword: crossed orbits, nodes and crystal kites (alpha), plus broken
+   * ring layers (ringA) that widen their gaps with morph so the afterglow keeps the same rings. */
+  function drawNpHalo(ctx, cx, cy, r, rot, alpha, low, aid, ringA, morph) {
+    if (!(r > 8) || (alpha <= 0.004 && !(ringA > 0.004))) return;
+    ringA = ringA || 0; morph = clamp(morph || 0, 0, 1);
     ctx.save();
     ctx.translate(snap(cx), snap(cy));
-    var oa0 = rot * 0.5 + 0.15, oa1 = oa0 + TAU * 0.86;
-    var oTilt = 0.42 + 0.12 * Math.sin(rot * 0.6);
-    ellipseRun(ctx, r * 1.34, r * 0.43, oTilt, oa0, oa1, NP_PAL.ink, 0.84 * alpha, low ? 3.2 : 4.2);
-    ellipseRun(ctx, r * 1.34, r * 0.43, oTilt, oa0, oa1, NP_PAL.pale, 0.88 * alpha, 2);
-    if (!low) {
-      ellipseRun(ctx, r * 1.34, r * 0.43, oTilt, oa0 + 0.2, oa0 + 1.28, NP_PAL.gold, 0.76 * alpha, 1.4);
-      var oTilt2 = -0.55 - 0.10 * Math.sin(rot * 0.4);
-      ellipseRun(ctx, r * 0.50, r * 1.14, oTilt2, rot * 0.3 + 0.2, rot * 0.3 + 0.2 + TAU * 0.78, NP_PAL.deep, 0.78 * alpha, 3.4);
-      ellipseRun(ctx, r * 0.50, r * 1.14, oTilt2, rot * 0.3 + 0.2, rot * 0.3 + 0.2 + TAU * 0.78, NP_PAL.sky, 0.78 * alpha, 1.6);
+    if (alpha > 0.004) {
+      var oa0 = rot * 0.5 + 0.15, oa1 = oa0 + TAU * 0.86;
+      var oTilt = 0.42 + 0.12 * Math.sin(rot * 0.6);
+      ellipseRun(ctx, r * 1.34, r * 0.43, oTilt, oa0, oa1, NP_PAL.ink, 0.84 * alpha, low ? 3.2 : 4.2);
+      ellipseRun(ctx, r * 1.34, r * 0.43, oTilt, oa0, oa1, NP_PAL.pale, 0.88 * alpha, 2);
+      if (!low) {
+        ellipseRun(ctx, r * 1.34, r * 0.43, oTilt, oa0 + 0.2, oa0 + 1.28, NP_PAL.gold, 0.76 * alpha, 1.4);
+        ellipseRun(ctx, r * 1.34, r * 0.43, oTilt, oa0 + 0.24, oa0 + 0.46, NP_PAL.core, 0.78 * alpha, 2);
+        var oTilt2 = -0.55 - 0.10 * Math.sin(rot * 0.4);
+        ellipseRun(ctx, r * 0.50, r * 1.14, oTilt2, rot * 0.3 + 0.2, rot * 0.3 + 0.2 + TAU * 0.78, NP_PAL.deep, 0.78 * alpha, 3.4);
+        ellipseRun(ctx, r * 0.50, r * 1.14, oTilt2, rot * 0.3 + 0.2, rot * 0.3 + 0.2 + TAU * 0.78, NP_PAL.sky, 0.78 * alpha, 1.6);
+        ellipseRun(ctx, r * 0.50, r * 1.14, oTilt2, rot * 0.3 + 0.22, rot * 0.3 + 0.42, NP_PAL.whiteBlue, 0.70 * alpha, 2);
+      }
+      /* comet leaders riding the main orbit: 4-point head + tapered arc trail */
+      var nLead = low ? 1 : 2, li;
+      for (li = 0; li < nLead; li++) {
+        var la = oa0 + 0.30 + li * 1.55 + 0.08 * Math.sin(aid + li);
+        var lp = ellipsePoint(r * 1.34, r * 0.43, oTilt, la);
+        ellipseRun(ctx, r * 1.34, r * 0.43, oTilt, la - (low ? 0.22 : 0.34), la, NP_PAL.pale, 0.64 * alpha, 2);
+        ellipseRun(ctx, r * 1.34, r * 0.43, oTilt, la - 0.14, la, NP_PAL.core, 0.78 * alpha, 2);
+        npSpark(ctx, lp[0], lp[1], low ? 3.4 : 5.0, la, 0.96 * alpha, low, li === 0);
+      }
+      var nn = low ? 4 : 8, i;
+      for (i = 0; i < nn; i++) {
+        var a = rot + i * TAU / nn + 0.24;
+        var nx = Math.cos(a) * r, ny = Math.sin(a) * r;
+        if (i % 2 === 0) starNode(ctx, nx, ny, low ? 3.2 : 4.2, a + PI / 2, 0.92 * alpha, low, i % 4 === 0, !low);
+        else crystal(ctx, nx, ny, r * 0.20, r * 0.075, a + 0.4, 0.84 * alpha, low, i % 4 === 1);
+      }
+      var nCr = low ? 2 : 4;
+      for (i = 0; i < nCr; i++) {
+        var ca = rot * 0.6 + i * TAU / nCr + 0.55 + (aid & 1) * 0.15;
+        crystal(ctx, Math.cos(ca) * r * 0.84, Math.sin(ca) * r * 0.84, r * 0.22, r * 0.07, ca + PI / 2, 0.72 * alpha, low, i % 2 === 0);
+      }
     }
-    npBrokenRing(ctx, r, rot, low ? 4 : 8, low ? 0.10 : 0.055, alpha, low);
-    npBrokenRing(ctx, r * 0.66, -rot * 0.8, 4, 0.14, 0.72 * alpha, low);
-    var nn = low ? 4 : 8, i;
-    for (i = 0; i < nn; i++) {
-      var a = rot + i * TAU / nn + 0.24;
-      var nx = Math.cos(a) * r, ny = Math.sin(a) * r;
-      if (i % 2 === 0) starNode(ctx, nx, ny, low ? 3.2 : 4.2, a + PI / 2, 0.92 * alpha, low, i % 4 === 0, !low);
-      else crystal(ctx, nx, ny, r * 0.20, r * 0.075, a + 0.4, 0.84 * alpha, low, i % 4 === 1);
-    }
-    var nCr = low ? 2 : 4;
-    for (i = 0; i < nCr; i++) {
-      var ca = rot * 0.6 + i * TAU / nCr + 0.55 + (aid & 1) * 0.15;
-      crystal(ctx, Math.cos(ca) * r * 0.84, Math.sin(ca) * r * 0.84, r * 0.22, r * 0.07, ca + PI / 2, 0.72 * alpha, low, i % 2 === 0);
+    if (ringA > 0.004) {
+      /* fine outer ring layer: gold/pale arcs, closing its gaps as morph advances */
+      var nG = low ? 2 : 4, gi, rrG = r * 1.17 * (1 + 0.05 * morph);
+      for (gi = 0; gi < nG; gi++) {
+        var g0 = -rot * 0.65 + gi * TAU / nG + 0.14;
+        var g1 = g0 + TAU / nG - 0.32 - morph * (TAU / nG) * 0.88;
+        if (g1 - g0 < 0.06) continue;
+        arcRun(ctx, rrG, g0, g1, NP_PAL.ink, 0.58 * ringA, 3.4);
+        arcRun(ctx, rrG, g0 + 0.02, g1 - 0.02, gi % 2 ? NP_PAL.pale : NP_PAL.gold, 0.86 * ringA, 2);
+        if (!low) arcRun(ctx, rrG, g0 + 0.12, g1 - 0.16, NP_PAL.core, 0.58 * ringA, 1);
+      }
+      var rm = 1 + 0.075 * morph;
+      npBrokenRing(ctx, r * rm, rot, low ? 4 : 8, low ? 0.10 : 0.055, ringA, low, morph);
+      npBrokenRing(ctx, r * 0.66 * (1 + 0.06 * morph), -rot * 0.8, 4, 0.14, 0.72 * ringA, low, morph);
+      /* leader star particles on the outer ring, each with an arc tail */
+      var nRL = low ? 1 : 2, rl;
+      for (rl = 0; rl < nRL; rl++) {
+        var rla = rot * 1.15 + rl * PI + 0.42;
+        var rlA = ringA * (1 - 0.55 * morph);
+        if (rlA <= 0.004) continue;
+        arcRun(ctx, r * rm, rla - (low ? 0.26 : 0.40), rla, NP_PAL.pale, 0.66 * rlA, 2);
+        if (!low) arcRun(ctx, r * rm, rla - 0.18, rla, NP_PAL.core, 0.78 * rlA, 2);
+        npSpark(ctx, Math.cos(rla) * r * rm, Math.sin(rla) * r * rm, low ? 3.8 : 5.4, rla + PI / 2, 0.96 * rlA, low, rl === 0);
+      }
+      /* short radial ticks between the middle and outer layers */
+      var nT = low ? 4 : 8, ti;
+      for (ti = 0; ti < nT; ti++) {
+        var ta = rot + ti * TAU / nT + 0.40;
+        var tr0 = r * (0.94 + 0.05 * morph), tr1 = r * (1.006 + 0.05 * morph);
+        linePx(ctx, Math.cos(ta) * tr0, Math.sin(ta) * tr0, Math.cos(ta) * tr1, Math.sin(ta) * tr1,
+          ti % 2 ? NP_PAL.goldHi : NP_PAL.pale, 0.56 * ringA, 2);
+      }
     }
     ctx.restore();
   }
 
-  /* Narrow vertical star column behind the sword; reads as the NP's main body scale. */
-  function drawNpStarPillar(ctx, cx, yBase, topY, halfW, alpha, low, u, aid) {
+  /* Narrow vertical star column behind the sword; reads as the NP's main body scale.
+   * dissolve (0..1) retracts both ends toward the halo and narrows the column while the
+   * caller fades alpha, so the pillar never cuts out as a block. */
+  function drawNpStarPillar(ctx, cx, yBase, topY, halfW, alpha, low, u, aid, dissolve) {
     if (alpha <= 0.004 || !(halfW > 2)) return;
-    var n = low ? 5 : 9, lp = [], rp = [], i, t, y, ww;
+    dissolve = clamp(dissolve || 0, 0, 1);
+    var lo = 0.14 * dissolve, hi = 1 - 0.16 * dissolve;
+    var yBot = yBase + (topY - yBase) * lo, yTop = yBase + (topY - yBase) * hi;
+    if (yBot - yTop < 18) return;
+    var n = low ? 5 : 9, lp = [], rp = [], lrim = [], rrim = [], i, t, y, ww;
     for (i = 0; i <= n; i++) {
-      t = i / n; y = yBase + (topY - yBase) * t;
-      var taper = Math.pow(Math.sin(PI * clamp(t * 0.94 + 0.03, 0, 1)), 0.55);
-      ww = halfW * (0.30 + 0.70 * taper);
-      ww *= 0.90 + 0.10 * Math.sin(t * 9.5 + u * 4.0 + (aid & 7) * 0.7);
+      t = i / n;
+      var tt = lo + (hi - lo) * t;
+      y = yBase + (topY - yBase) * tt;
+      var taper = Math.pow(Math.sin(PI * clamp(tt * 0.94 + 0.03, 0, 1)), 0.55);
+      ww = halfW * (0.30 + 0.70 * taper) * (1 - 0.35 * dissolve);
+      ww *= 0.90 + 0.10 * Math.sin(tt * 9.5 + u * 4.0 + (aid & 7) * 0.7);
       var jl = low ? 0 : (hash(aid + i, 31) - 0.5) * 3.0;
       var jr = low ? 0 : (hash(aid + i, 37) - 0.5) * 3.0;
       lp.push([cx - ww + jl, y]); rp.push([cx + ww + jr, y]);
+      lrim.push([cx - ww + jl + 2.2, y]); rrim.push([cx + ww + jr - 2.2, y]);
     }
-    poly(ctx, lp.concat(rp.reverse()), NP_PAL.deep, 0.22 * alpha);
+    poly(ctx, lp.concat(rp.slice().reverse()), NP_PAL.deep, 0.22 * alpha);
     var ns = low ? 3 : 5;
     for (i = 0; i < ns; i++) {
       var h1 = hash(aid + i, 41), h2 = hash(aid + i, 43), h3 = hash(aid + i, 47);
       var xoff = (i - (ns - 1) / 2) * halfW * 0.42 + (h1 - 0.5) * halfW * 0.20;
-      var yt = topY + (yBase - topY) * (0.02 + 0.20 * h2);
-      var yb = yBase - (yBase - topY) * (0.00 + 0.12 * h3);
+      var yt = yTop + (yBot - yTop) * (0.02 + 0.20 * h2);
+      var yb = yBot - (yBot - yTop) * (0.00 + 0.12 * h3);
       var w = halfW * (0.12 + 0.14 * h1);
       var ym = yb + (yt - yb) * 0.38, yu = yb + (yt - yb) * 0.74;
       poly(ctx, [[cx + xoff - w * 0.45, yb], [cx + xoff - w, ym], [cx + xoff - w * 0.36, yu], [cx + xoff, yt],
         [cx + xoff + w * 0.36, yu], [cx + xoff + w, ym], [cx + xoff + w * 0.45, yb]],
         i === Math.floor(ns / 2) ? NP_PAL.goldHi : (i % 2 ? NP_PAL.pale : NP_PAL.sky), (0.44 + 0.18 * h2) * alpha);
     }
-    linePx(ctx, cx, yBase - 4, cx, topY + 14, NP_PAL.goldWhite, 0.66 * alpha, 2);
-    linePx(ctx, cx, yBase - 6, cx, topY + 26, NP_PAL.core, 0.72 * alpha, 2);
-    var nt = low ? 2 : 6;
-    for (i = 0; i < nt; i++) {
-      var sh = hash(aid + i, 53), sv = hash(aid + i, 59);
-      var sy = yBase + (topY - yBase) * (0.10 + 0.78 * ((u * (0.9 + 0.4 * sh) + sv) % 1));
-      var sx = cx + (sh - 0.5) * halfW * 2.2;
-      fillRectSnap(ctx, sx, sy, i < 2 ? 4 : 2, i < 2 ? 4 : 2, i % 2 ? NP_PAL.whiteBlue : NP_PAL.goldHi, (0.48 + 0.36 * sh) * alpha);
+    /* white core ridge + clean 2px pale/gold side rims */
+    if (yBot - yTop > 26) {
+      linePx(ctx, cx, yBot - 4, cx, yTop + 14, NP_PAL.goldWhite, 0.66 * alpha, 2);
+      linePx(ctx, cx, yBot - 6, cx, yTop + 26, NP_PAL.core, 0.72 * alpha, 2);
+      strokePx(ctx, lrim, NP_PAL.pale, 0.62 * alpha, 2);
+      strokePx(ctx, rrim, NP_PAL.goldWhite, 0.62 * alpha, 2);
+    }
+    /* star crown where the column meets the release flash */
+    npSpark(ctx, cx, yTop + 5, low ? 4.8 : 7.4, 0, 0.94 * alpha * (1 - 0.5 * dissolve), low, true);
+    /* rising comet leaders: white/gold head + tapered tail, env-faded at the wrap */
+    var nLead = low ? 1 : 3, li;
+    for (li = 0; li < nLead; li++) {
+      var lh1 = hash(aid + li, 61), lh2 = hash(aid + li, 67), lh3 = hash(aid + li, 71);
+      var ph = (u * (1.15 + 0.55 * lh2) + lh1) % 1;
+      var env = smooth(0, 0.10, ph) * (1 - smooth(0.82, 1, ph));
+      if (env <= 0.004) continue;
+      var py = yBot + (yTop - yBot) * ph;
+      var px = cx + (lh3 - 0.5) * halfW * 1.25;
+      var tl = (low ? 12 : 18) * (0.6 + 0.6 * lh2);
+      if (py + tl < yBot) linePx(ctx, px, py + tl, px, py, li % 2 ? NP_PAL.gold : NP_PAL.pale, 0.52 * alpha * env, 2);
+      fillRectSnap(ctx, px, py, li === 0 ? 4 : 2, li === 0 ? 4 : 2, li === 0 ? NP_PAL.core : NP_PAL.goldHi, 0.90 * alpha * env);
+    }
+    /* short speed ticks on both flanks */
+    var nt = low ? 3 : 7, ti;
+    for (ti = 0; ti < nt; ti++) {
+      var sh = hash(aid + ti, 53), sv = hash(aid + ti, 59);
+      var ph2 = (u * (0.9 + 0.4 * sh) + sv) % 1;
+      var env2 = smooth(0, 0.12, ph2) * (1 - smooth(0.86, 1, ph2));
+      if (env2 <= 0.004) continue;
+      var sy = yBot + (yTop - yBot) * (0.06 + 0.88 * ph2);
+      var sx = cx + (ti % 2 ? 1 : -1) * halfW * (0.72 + 0.30 * sh);
+      linePx(ctx, sx, sy, sx, sy - (6 + 8 * sh), ti % 3 === 0 ? NP_PAL.goldHi : NP_PAL.whiteBlue, 0.62 * alpha * env2, 2);
     }
   }
 
@@ -1518,6 +1663,17 @@
       ew = bw + 6 + e * 7;
       poly(ctx, bladeShape(ew, tipY - e * 4, guardY), e === 0 ? NP_PAL.pale : NP_PAL.sky, (e === 0 ? 0.24 : 0.16) * alpha);
     }
+    /* clean 2px edge lights: pale left, gold-white right, sky-blue outer companion (normal) */
+    strokePx(ctx, [[cx - (bw + 5) * 0.60, tipY + bl * 0.135 - 1], [cx - (bw + 5), tipY + bl * 0.34], [cx - (bw + 5) * 0.94, guardY - 2]], NP_PAL.pale, 0.58 * alpha, 2);
+    strokePx(ctx, [[cx + (bw + 5) * 0.60, tipY + bl * 0.135 - 1], [cx + (bw + 5), tipY + bl * 0.34], [cx + (bw + 5) * 0.94, guardY - 2]], NP_PAL.goldWhite, 0.58 * alpha, 2);
+    if (!low) {
+      strokePx(ctx, [[cx - (bw + 9) * 0.58, tipY + bl * 0.17], [cx - (bw + 9), tipY + bl * 0.36], [cx - (bw + 9) * 0.90, guardY - 8]], NP_PAL.blue, 0.34 * alpha, 2);
+      strokePx(ctx, [[cx + (bw + 9) * 0.58, tipY + bl * 0.17], [cx + (bw + 9), tipY + bl * 0.36], [cx + (bw + 9) * 0.90, guardY - 8]], NP_PAL.sky, 0.34 * alpha, 2);
+    }
+    if (charge > 0.02) {
+      strokePx(ctx, [[cx - bw - 6, guardY - bl * 0.30], [cx - bw - 2, tipY + bl * 0.24]], NP_PAL.goldWhite, 0.50 * alpha * charge, 2);
+      strokePx(ctx, [[cx + bw + 6, guardY - bl * 0.30], [cx + bw + 2, tipY + bl * 0.24]], NP_PAL.whiteBlue, 0.50 * alpha * charge, 2);
+    }
     poly(ctx, guardShape(gw + 3, gh + 2), NP_PAL.ink, 0.94 * alpha);
     poly(ctx, bladeShape(bw + 3, tipY - 2, guardY + 2), NP_PAL.ink, 0.95 * alpha);
     poly(ctx, bladeShape(bw, tipY, guardY), NP_PAL.goldDeep, 0.98 * alpha);
@@ -1531,6 +1687,8 @@
     linePx(ctx, cx + bw * 0.92, guardY - 2, cx + bw * 0.56, tipY + bl * 0.15, NP_PAL.whiteBlue, 0.88 * alpha, 2);
     linePx(ctx, cx - bw * 0.68, guardY - 6, cx - bw * 0.68, tipY + bl * 0.36, NP_PAL.goldWhite, 0.62 * alpha, 2);
     linePx(ctx, cx + bw * 0.68, guardY - 6, cx + bw * 0.68, tipY + bl * 0.36, NP_PAL.goldWhite, 0.62 * alpha, 2);
+    /* blade heart star: wakes with the release, disappears with the clean fade */
+    if (release > 0.02) npSpark(ctx, cx, tipY + bl * 0.40, Math.max(4.0, bw * 0.46) * (0.8 + 0.4 * release), 0, 0.90 * release * alpha, low, true);
     var nR = low ? 1 : 3, ri;
     for (ri = 0; ri < nR; ri++) {
       var ry = guardY - bl * (0.12 + 0.16 * ri);
@@ -1540,12 +1698,18 @@
     poly(ctx, guardShape(gw, gh), NP_PAL.goldDeep, 0.98 * alpha);
     poly(ctx, guardShape(gw * 0.86, gh * 0.72), NP_PAL.gold, 0.96 * alpha);
     poly(ctx, guardShape(gw * 0.56, gh * 0.40), NP_PAL.goldHi, 0.94 * alpha);
+    linePx(ctx, cx - gw * 0.58, guardY - gh * 0.35, cx + gw * 0.58, guardY - gh * 0.35, NP_PAL.goldWhite, 0.80 * alpha, 2);
+    if (!low) {
+      fillRectSnap(ctx, cx - gw * 0.90, guardY - gh * 1.45, 2, 2, NP_PAL.core, 0.88 * alpha);
+      fillRectSnap(ctx, cx + gw * 0.90, guardY - gh * 1.45, 2, 2, NP_PAL.core, 0.88 * alpha);
+    }
     var wingK = len / 176;
     for (e = -1; e <= 1; e += 2) {
       linePx(ctx, cx + e * gw, guardY + 1, cx + e * gw * 0.62, guardY - gh * 1.9, NP_PAL.whiteBlue, 0.82 * alpha, 2);
       linePx(ctx, cx + e * gw * 0.70, guardY + gh * 1.32, cx + e * gw * 0.22, guardY + gh * 0.92, NP_PAL.goldWhite, 0.74 * alpha, 2);
       crystal(ctx, cx + e * (gw + 7 * wingK), guardY - gh * 1.2, len * 0.043, len * 0.017, e * 0.55, 0.86 * alpha, low, e > 0);
       if (!low) crystal(ctx, cx + e * (gw + 17 * wingK), guardY + gh * 0.6, len * 0.036, len * 0.014, e * 0.95, 0.76 * alpha, false, false);
+      if (release > 0.02) strokePx(ctx, [[cx + e * (gw + 4), guardY - gh * 1.5], [cx + e * (gw + 10 + 8 * release), guardY - gh * 1.7 - 7 * release]], e > 0 ? NP_PAL.goldWhite : NP_PAL.pale, 0.72 * release * alpha, 2);
     }
     crystal(ctx, cx, guardY, gh * 2.5, gh * 1.15, 0, 0.96 * alpha, low, true);
     starNode(ctx, cx, guardY, Math.max(3.8, gh * 1.45), 0, 0.98 * alpha, low, true, false);
@@ -1566,6 +1730,12 @@
         fillRectSnap(ctx, cx + e * (bw + 18 + 10 * release), guardY - bl * 0.42 - 12, 2, 2, NP_PAL.core, 0.86 * release * alpha);
       }
     }
+    /* short trailing ribbons from the pommel, waking with charge */
+    if (charge > 0.02) {
+      var pT = (low ? 0.26 : 0.40) * alpha * charge;
+      strokePx(ctx, [[cx - 3, yBase - 2], [cx - (6 + 3 * charge), yBase + 6 * charge], [cx - 2, yBase + 12 * charge + 2]], NP_PAL.goldHi, pT, 2);
+      if (!low) strokePx(ctx, [[cx + 3, yBase - 2], [cx + (7 + 4 * charge), yBase + 8 * charge], [cx + 3, yBase + 15 * charge + 3]], NP_PAL.pale, pT * 0.9, 2);
+    }
   }
 
   /* Around Caliburn NP: seal -> release flash -> star column + halo + holy sword -> star sea -> afterglow. */
@@ -1578,8 +1748,13 @@
     var charge = smooth(0.02, 0.24, u);
     var release = smooth(0.19, 0.25, u) * (1 - smooth(0.28, 0.44, u));
     var swordA = ((low ? 0.44 : 0.32) + (1 - (low ? 0.44 : 0.32)) * charge) * (1 - smooth(0.82, 0.97, u));
-    var haloA = smooth(0.10, 0.24, u) * (1 - smooth(0.80, 0.95, u));
-    var pillarA = smooth(0.15, 0.28, u) * (1 - smooth(0.74, 0.88, u));
+    var haloA = smooth(0.10, 0.26, u) * (1 - smooth(0.76, 0.92, u));
+    var ringA = smooth(0.10, 0.26, u) * (1 - smooth(0.952, 0.998, u));
+    var ringMorph = smooth(0.78, 1.0, u);
+    var lift = smooth(0.10, 0.27, u);
+    var liftA = smooth(0.07, 0.13, u) * (1 - smooth(0.25, 0.33, u));
+    var pillarA = smooth(0.10, 0.26, u) * (1 - smooth(0.70, 0.88, u));
+    var pillarDissolve = smooth(0.70, 0.88, u);
     var groundA = (0.44 + 0.56 * appear) * (1 - 0.84 * smooth(0.82, 0.995, u)) * (1 - smooth(0.985, 1.0, u));
     var afterA = smooth(0.74, 0.84, u) * (1 - smooth(0.90, 1.0, u));
     var motesA = (1 - smooth(0.28, 0.46, u)) * appear;
@@ -1593,7 +1768,7 @@
 
     /* 1 - star-map seal and converging charge motes */
     if (groundA > 0.004) {
-      var sealR = R * (0.70 + 0.28 * easeOut(clamp(u / 0.30, 0, 1))) * (1 + 0.05 * release);
+      var sealR = R * (0.70 + 0.28 * easeOut(clamp(u / 0.30, 0, 1))) * (1 + 0.05 * release + 0.035 * smooth(0.74, 0.99, u));
       drawNpGroundSeal(ctx, sealR, rot, groundA, low, aid);
     }
     if (motesA > 0.004) {
@@ -1623,9 +1798,19 @@
       }
     }
 
+    /* 1b - seal->halo lift: the outer seal ring compresses and rises into the halo ring, then
+     * hands off radius/rotation to the halo ring layer exactly at the release peak */
+    if (liftA > 0.004) {
+      var liftX = swordX * lift, liftY = haloCY * lift;
+      var liftR = R * 0.86 + ((50 + 8 * release) * K - R * 0.86) * lift;
+      var liftRY = liftR * (0.43 + 0.57 * lift);
+      npMorphRing(ctx, liftX, liftY, liftR, liftRY, rot, low ? 4 : 8, low ? 0.11 : 0.055, liftA, low, 0, false);
+      npMorphRing(ctx, liftX, liftY, liftR * 0.66, liftRY * 0.66, -rot * 0.8, 4, 0.14, 0.66 * liftA, low, 0, true);
+    }
+
     /* 2 - main body: star column, astral halo, upright holy sword */
-    if (pillarA > 0.004) drawNpStarPillar(ctx, swordX, yBase - 2 * K, yBase - lenFull * 1.16, (low ? 15 : 24) * K, pillarA, low, u, aid);
-    if (haloA > 0.004) drawNpHalo(ctx, swordX, haloCY, (50 + 8 * release) * K, rot, haloA * (low ? 0.94 : 1), low, aid);
+    if (pillarA > 0.004) drawNpStarPillar(ctx, swordX, yBase - 2 * K, yBase - lenFull * 1.16, (low ? 15 : 24) * K, pillarA, low, u, aid, pillarDissolve);
+    if (haloA > 0.004 || ringA > 0.004) drawNpHalo(ctx, swordX, haloCY, (50 + 8 * release) * K, rot, haloA * (low ? 0.94 : 1), low, aid, ringA, ringMorph);
     if (swordA > 0.004) drawNpHolySword(ctx, swordX, yBase, len, swordA, low, charge, release, aid);
 
     /* 3 - release instant: white-gold star flash, crossed lance flares, radial rays */
@@ -1658,6 +1843,36 @@
           fcx + Math.cos(ra) * rr1, fcy + Math.sin(ra) * rr1 * 0.62,
           si % 3 === 0 ? NP_PAL.core : (si % 2 ? NP_PAL.goldWhite : NP_PAL.pale), 0.82 * fa, 2);
       }
+      /* expanding flash rings, pale star tips and leading sparks, all tied to the flash envelope */
+      var fq = clamp((u - 0.19) / 0.25, 0, 1);
+      var fqA = smooth(0.0, 0.10, fq) * (1 - smooth(0.34, 1.0, fq));
+      if (fqA > 0.004) {
+        var ringF = fr * (0.34 + 0.92 * easeOut(fq));
+        var nFs = low ? 4 : 8, fsi;
+        for (fsi = 0; fsi < nFs; fsi++) {
+          var fga = 0.20 + fsi * TAU / nFs;
+          var fgb = fga + TAU / nFs - 0.30;
+          arcRun(ctx, ringF, fga, fgb, NP_PAL.pale, 0.78 * fqA, 2);
+          if (!low) arcRun(ctx, ringF, fga + 0.05, fgb - 0.05, NP_PAL.core, 0.66 * fqA, 1.2);
+        }
+        if (!low) {
+          for (fsi = 0; fsi < 8; fsi++) {
+            var fta = fsi * TAU / 8 + 0.12;
+            strokePx(ctx, [[fcx + Math.cos(fta) * fr * 0.72, fcy + Math.sin(fta) * fr * 0.48],
+              [fcx + Math.cos(fta) * fr * 1.12, fcy + Math.sin(fta) * fr * 0.74]],
+              fsi % 2 ? NP_PAL.pale : NP_PAL.goldWhite, 0.68 * fqA, 2);
+          }
+        }
+        var nK = low ? 4 : 8, fki;
+        for (fki = 0; fki < nK; fki++) {
+          var fka = fki * TAU / nK + 0.16 + 0.10 * Math.sin(aid + fki);
+          var fkr = fr * (1.06 + 0.34 * easeOut(fq)) * (0.82 + 0.30 * hash(aid + fki, 227));
+          var fkx = fcx + Math.cos(fka) * fkr, fky = fcy + Math.sin(fka) * fkr * 0.62;
+          strokePx(ctx, [[fkx - Math.cos(fka) * 8, fky - Math.sin(fka) * 8 * 0.62], [fkx, fky]],
+            fki % 2 ? NP_PAL.core : NP_PAL.goldWhite, 0.82 * fqA, 2);
+          fillRectSnap(ctx, fkx, fky, fki < 2 ? 4 : 2, fki < 2 ? 4 : 2, fki % 3 === 0 ? NP_PAL.core : NP_PAL.goldHi, 0.92 * fqA);
+        }
+      }
     }
 
     /* 4 - environment reaction: broken shock waves, ground sparks, outward petals, starfall */
@@ -1666,10 +1881,37 @@
       for (wi = 0; wi < nW; wi++) {
         var wq = clamp((u - (0.17 + wi * 0.06)) / (0.43 - wi * 0.04), 0, 1);
         if (wq <= 0.002 || wq >= 0.998) continue;
-        var wr = R * (0.42 + 0.86 * easeOut(wq)) * (1 + wi * 0.12);
-        var wa = (1 - wq) * (1 - wq * 0.35) * 0.96;
+        var wr = R * (0.20 + 1.08 * easeOut(wq)) * (1 + wi * 0.12);
+        /* ramp from zero and open the gaps as it expands: the wave is born at the pillar base
+         * and breaks into stardust arcs, never popping in at full alpha */
+        var wa = 0.96 * smooth(0.0, 0.16, wq) * Math.pow(1 - wq, 1.35);
+        var wrot = rot * 1.3 + wi * 0.6;
         ctx.save(); ctx.translate(0, 5 * K); ctx.scale(1, 0.43);
-        npBrokenRing(ctx, wr, rot * 1.3 + wi * 0.6, low ? 4 : 6, 0.09 + 0.04 * wq, wa, low);
+        npBrokenRing(ctx, wr, wrot, low ? 4 : 6, 0.09 + 0.05 * wq, wa, low, wq * 0.55);
+        var wlA = wa * 0.46, wlN = low ? 2 : 4, wli;
+        for (wli = 0; wli < wlN; wli++) {
+          var wla0 = -wrot * 0.75 + wli * TAU / wlN + 0.18;
+          var wla1 = wla0 + TAU / wlN - 0.34 - wq * 0.24;
+          if (wla1 - wla0 < 0.05) continue;
+          arcRun(ctx, wr * 0.93, wla0, wla1, NP_PAL.ink, 0.62 * wlA, 3.2);
+          arcRun(ctx, wr * 0.93, wla0 + 0.02, wla1 - 0.02, wli % 2 ? NP_PAL.pale : NP_PAL.gold, 0.86 * wlA, 2);
+        }
+        var wrA = wa * 0.74, wrN = low ? 2 : 4, wri;
+        for (wri = 0; wri < wrN; wri++) {
+          var wra0 = wrot + wri * TAU / wrN + 0.22;
+          arcRun(ctx, wr * 1.035, wra0, wra0 + TAU / wrN - 0.34, NP_PAL.gold, 0.84 * wrA, 2);
+          if (!low) arcRun(ctx, wr * 1.035, wra0 + 0.10, wra0 + TAU / wrN - 0.50, NP_PAL.core, 0.62 * wrA, 1);
+        }
+        /* leading star particles at the wavefront with trailing arc tails */
+        var whN = low ? 1 : 2, whi;
+        for (whi = 0; whi < whN; whi++) {
+          var wha = wrot + 0.34 + whi * PI + 0.10 * Math.sin(aid + wi * 3 + whi);
+          var whR = wr * (1 + 0.02 * Math.sin(u * 9 + whi));
+          var whA = wa * (0.94 - 0.25 * wq);
+          arcRun(ctx, whR, wha - 0.30, wha, NP_PAL.pale, 0.72 * whA, 2);
+          if (!low) arcRun(ctx, whR, wha - 0.16, wha, NP_PAL.core, 0.78 * whA, 2);
+          npSpark(ctx, Math.cos(wha) * whR, Math.sin(wha) * whR, low ? 3.6 : 5.2, wha, 0.94 * whA, low, whi === 0);
+        }
         ctx.restore();
       }
     }
@@ -1697,15 +1939,36 @@
         var pa = ph1 * TAU + (ph2 - 0.5) * 0.9;
         var pr = R * (0.22 + 0.96 * easeOut(pQ)) * (0.68 + 0.36 * ph3);
         var ppx = Math.cos(pa) * pr, ppy = Math.sin(pa) * pr * 0.43 + 2 * K - (14 + 30 * ph3) * K * pQ;
-        var pal = (1 - pQ) * (1 - 0.3 * pQ) * envA;
-        if (pt % 5 === 0) crystal(ctx, ppx, ppy, (6.5 + 3 * ph2) * K, (2.4 + 1.2 * ph3) * K, pa * 0.6, 0.90 * pal, low, pt % 10 === 0);
-        else if (pt % 3 === 0) starNode(ctx, ppx, ppy, (3.4 + 1.8 * ph3) * K, pa, 0.92 * pal, low, pt % 2 === 0, false);
+        var pal = smooth(0.0, 0.12, pQ) * (1 - pQ) * (1 - 0.3 * pQ) * envA;
+        var pgrow = 0.55 + 0.45 * smooth(0.0, 0.18, pQ);
+        if (pt % 5 === 0) crystal(ctx, ppx, ppy, (6.5 + 3 * ph2) * K * pgrow, (2.4 + 1.2 * ph3) * K * pgrow, pa * 0.6, 0.90 * pal, low, pt % 10 === 0);
+        else if (pt % 3 === 0) starNode(ctx, ppx, ppy, (3.4 + 1.8 * ph3) * K * pgrow, pa, 0.92 * pal, low, pt % 2 === 0, false);
         else {
-          linePx(ctx, ppx + Math.cos(pa) * 5 * K, ppy + Math.sin(pa) * 5 * K * 0.43, ppx, ppy,
+          linePx(ctx, ppx + Math.cos(pa) * 5 * K * pgrow, ppy + Math.sin(pa) * 5 * K * 0.43 * pgrow, ppx, ppy,
             pt % 2 ? NP_PAL.gold : NP_PAL.pale, 0.58 * pal, 2);
           fillRectSnap(ctx, ppx, ppy, pt < 4 ? 4 : 2, pt < 4 ? 4 : 2,
             pt % 4 === 0 ? NP_PAL.core : (pt % 2 ? NP_PAL.goldHi : NP_PAL.whiteBlue), 0.90 * pal);
         }
+      }
+      /* leading comet petals: 4-point star head + tapered tail along the motion vector */
+      var nLeadP = low ? 3 : 7, lpi;
+      for (lpi = 0; lpi < nLeadP; lpi++) {
+        var qh1 = hash(aid + lpi, 331), qh2 = hash(aid + lpi, 337), qh3 = hash(aid + lpi, 347);
+        var qs = 0.20 + 0.26 * qh1;
+        var qq = (u - qs) / (0.46 + 0.18 * qh2);
+        if (qq <= 0.01 || qq >= 0.985) continue;
+        var qa = qh1 * TAU + (qh2 - 0.5) * 0.7 + 0.25;
+        var qr = R * (0.30 + 0.86 * easeOut(qq)) * (0.74 + 0.30 * qh3);
+        var qpx = Math.cos(qa) * qr, qpy = Math.sin(qa) * qr * 0.43 + 2 * K - (12 + 26 * qh3) * K * qq;
+        var qin = smooth(0.0, 0.12, qq);
+        var qal = qin * (1 - qq) * (1 - 0.25 * qq) * envA * (0.82 + 0.16 * qh2);
+        if (qal <= 0.004) continue;
+        var qvx = Math.cos(qa) * (0.6 + 0.6 * qh3), qvy = Math.sin(qa) * 0.43 * (0.6 + 0.6 * qh3) - (0.9 + 0.8 * qh3);
+        var qvl = Math.sqrt(qvx * qvx + qvy * qvy) || 1;
+        var qtx = -qvx / qvl * (11 + 8 * qh3) * K * qin, qty = -qvy / qvl * (11 + 8 * qh3) * K * qin;
+        strokePx(ctx, [[qpx + qtx, qpy + qty], [qpx, qpy]], lpi % 2 ? NP_PAL.pale : NP_PAL.gold, 0.60 * qal, 2);
+        if (lpi < 2) strokePx(ctx, [[qpx + qtx * 0.55, qpy + qty * 0.55], [qpx, qpy]], NP_PAL.core, 0.58 * qal, 2);
+        npSpark(ctx, qpx, qpy, (lpi < 2 ? 5.4 : 4.0) * K * qin, qa, 0.94 * qal, low, lpi % 3 === 0);
       }
     }
     if (u > 0.44) {
@@ -1716,22 +1979,22 @@
         if (fK <= 0.002 || fK >= 0.998) continue;
         var fx0 = (fh2 - 0.5) * R * 2.0 + Math.sin(u * 4 + fi) * 4 * K;
         var fy0 = -R * 1.55 + fK * R * (1.42 + 0.30 * fh3);
-        var fAl = (1 - fK) * (1 - smooth(0.91, 1, u)) * 0.86;
+        var fAl = smooth(0.0, 0.12, fK) * (1 - fK) * (1 - smooth(0.91, 1, u)) * 0.86;
         linePx(ctx, fx0, fy0 - (fi % 2 ? 8 : 4) * K, fx0, fy0, fi % 2 ? NP_PAL.pale : NP_PAL.gold, 0.58 * fAl, 2);
-        fillRectSnap(ctx, fx0, fy0, fi < 2 ? 4 : 2, fi < 2 ? 4 : 2,
+        if (fi === 0) starNode(ctx, fx0, fy0, 4.2 * (0.8 + 0.2 * fK), 0, 0.94 * fAl, low, false, !low);
+        else fillRectSnap(ctx, fx0, fy0, fi < 2 ? 4 : 2, fi < 2 ? 4 : 2,
           fi % 3 === 0 ? NP_PAL.core : (fi % 2 ? NP_PAL.goldHi : NP_PAL.pale), 0.88 * fAl);
       }
     }
 
-    /* 5 - afterglow: ghost sword, broken halo fragments, rising motes */
+    /* 5 - afterglow: ghost sword, residual halo ring layer, rising motes */
     if (afterA > 0.004) {
       drawNpHolySword(ctx, swordX, yBase, lenFull, afterA * (low ? 0.16 : 0.20), low, 1, 0, aid);
       linePx(ctx, swordX, yBase - lenFull * 0.14, swordX, yBase - lenFull * 0.98, NP_PAL.goldWhite, 0.58 * afterA, 2);
       linePx(ctx, swordX, yBase - lenFull * 0.20, swordX, yBase - lenFull * 0.84, NP_PAL.core, 0.82 * afterA, 2);
-      ctx.save(); ctx.translate(swordX, haloCY);
-      npBrokenRing(ctx, (51 + (u - 0.8) * 12) * K, rot * 1.25, low ? 3 : 5, low ? 0.20 : 0.14, 0.54 * afterA, low);
-      npBrokenRing(ctx, (36 + (u - 0.8) * 8) * K, -rot * 0.9, 3, 0.24, 0.38 * afterA, low);
-      ctx.restore();
+      /* residual rings continue from the halo ring layer (ringA + ringMorph) above; the
+       * afterglow contributes the ghost edge, a tip beacon and rising comet motes */
+      npSpark(ctx, swordX, yBase - lenFull + 2, low ? 4.6 : 7.0, 0, 0.90 * afterA, low, true);
       var nA = low ? 4 : 12, ai;
       for (ai = 0; ai < nA; ai++) {
         var ah1 = hash(aid + ai, 821), ah2 = hash(aid + ai, 823), ah3 = hash(aid + ai, 827);
@@ -1740,7 +2003,10 @@
         var ax = swordX + (ah1 - 0.5) * lenFull * 0.64 + Math.sin(u * 5.0 + ai * 1.7) * 4 * K;
         var al = afterA * (0.58 + 0.38 * ah2);
         if (ai % 4 === 0) crystal(ctx, ax, ay, (5.2 + 2.2 * ah3) * K, 2.2 * K, 0.25, al, low, true);
-        else fillRectSnap(ctx, ax, ay, ai < 3 ? 4 : 2, ai < 3 ? 4 : 2,
+        else if (ai < 3) {
+          strokePx(ctx, [[ax, ay + (7 + 5 * ah3) * K], [ax, ay]], ai % 2 ? NP_PAL.gold : NP_PAL.pale, 0.46 * al, 2);
+          npSpark(ctx, ax, ay, (4.0 + 1.6 * ah3) * K, 0, 0.94 * al, low, ai === 0);
+        } else fillRectSnap(ctx, ax, ay, 2, 2,
           ai % 3 === 0 ? NP_PAL.core : (ai % 2 ? NP_PAL.goldHi : NP_PAL.pale), al);
       }
     }

@@ -577,12 +577,16 @@
   function drawHorseRun(ctx, fx, u, low, state) {
     if (u >= 0.9995) return;
     var rawW = num(fx.width, 65);
-    /* NP crystal tier: the 3 NP horse events are the only width-65 horse lines fired within
-     * 0.80s of the leader's NP cast (NP starts them at +0.10/+0.28/+0.46s, each lasts 0.25s).
-     * Skill/attack horse events use the same width, so width alone cannot select the NP. */
+    /* NP crystal tier: the 3 NP horse events are spawned at +0.10 / +0.283 / +0.467s after the
+     * leader's NP cast and each now runs 0.9s (V5 NP lifetime extension). Route by the spawn
+     * offset and allow the full 1.48s tail, so the third horse does not switch renderers at
+     * u=0.38 of its run; a later skill horse cast near the NP has a different offset and stays
+     * on the skill tier. Width alone still cannot select the NP (skills share width 65). */
     var lead = state && state.party && state.party[0];
-    var npCast = !!(lead && lead.npAt != null && isFinite(state.time) &&
-      state.time - lead.npAt >= -0.05 && state.time - lead.npAt <= 0.80);
+    var npAt = lead && lead.npAt != null && isFinite(lead.npAt) ? lead.npAt : NaN;
+    var npOff = isFinite(npAt) && isFinite(fx.start) ? fx.start - npAt : NaN;
+    var npCast = !!(lead && isFinite(npAt) && isFinite(state.time) && isFinite(npOff) &&
+      npOff >= 0.06 && npOff <= 0.52 && state.time - npAt >= -0.05 && state.time - npAt <= 1.48);
     if (rawW >= 58 && rawW <= 72 && npCast) { drawCrystalHorseRun(ctx, fx, u, low); return; }
     var g = geometry(fx), L = g.L, aid = g.aid;
     var w = clamp(num(fx.width, 65), 12, 120);
@@ -1002,6 +1006,7 @@
       strokePath(ctx, pts, i === 0 ? 5 : 4, tailCols[i], a);
       if (i === 0) strokePath(ctx, pts.slice(8), 2, PR.white, a);
       if (!low) px(ctx, pts[pts.length - 2] - 2, pts[pts.length - 1] - 2, 4, 3, PR.white, a);
+      px(ctx, pts[pts.length - 2] - 2, pts[pts.length - 1] - 1, 2, 2, PR.gold, a * 0.9);
     }
     /* far legs: glass pale, gold hooves */
     poly(ctx, [12, 3, 18, 5, 20, 12, 18, 25, 13, 25, 12, 13, 8, 6], PR.pale, a * 0.9, PR.edge, 4);
@@ -1037,6 +1042,10 @@
     strokePath(ctx, [20, -2, 28, 0, 37, 7], 2, PR.white, a);
     px(ctx, 42, 22, 7, 3, PR.gold, a); px(ctx, -11, 25, 7, 3, PR.gold, a);
     px(ctx, 43, 21, 2, 2, PR.white, a); px(ctx, -10, 24, 2, 2, PR.white, a);
+    /* NP polish: crisp 2px edge lights on back, neck crest and foreleg (bounded draw cost) */
+    strokePath(ctx, [-29, -23, -14, -30, 2, -31, 18, -26], 2, PR.white, a * 0.82);
+    strokePath(ctx, [12, -36, 20, -46, 28, -52, 37, -52, 46, -47], 2, PR.white, a * 0.74);
+    strokePath(ctx, [21, -2, 30, 0, 38, 7, 45, 16], 2, PR.white, a * 0.7);
     /* neck + head (glass) with violet/rose facets */
     poly(ctx, [4, -22, 10, -34, 18, -44, 27, -50, 37, -50, 46, -45, 51, -38, 51, -32, 47, -28, 41, -31, 34, -31, 27, -27, 21, -17, 14, -8, 6, -10], PR.ice, a, PR.edge, 5);
     poly(ctx, [14, -34, 18, -44, 27, -50, 34, -50, 28, -40, 22, -30, 16, -24], PR.violet, a * 0.42, null, 0);
@@ -1058,6 +1067,8 @@
       linePx(ctx, 54, -68, 66, -76, PR.rose, a * 0.7, 2);
       linePx(ctx, 50, -62, 60, -86, PR.cyan, a * 0.65, 2);
     }
+    /* NP polish: 2px white edge down the sprouting horn */
+    strokePath(ctx, [45, -49, 60, -79], 2, PR.white, a * 0.86);
     /* eye + nostril + gold bridle */
     px(ctx, 37, -43, 5, 5, PR.edge, a);
     px(ctx, 38, -42, 3, 3, PR.cyan, a);
@@ -1128,17 +1139,39 @@
     var tailX = Math.max(0, hx - (150 * S + 120));
     var i, j, t, k, x, y, wave, pts, lanes = low ? 2 : 3;
     var wakeCols = [PR.white, PR.rose, PR.cyan];
-    /* 1) prism wake: 5 S ribbons (low 2), deep edge + colored body + white core */
+    var wakeSpan = hx - 26 * S - tailX;
+    /* 1) prism wake: 3 S ribbons (low 2), deep edge + colored body + white core;
+     * NP polish: 2px rim light on every lane, a 2px tail filament at the origin and a
+     * continuous white-hot core over the headward half of each lane */
     for (i = 0; i < lanes; i++) {
+      var wT0 = 0.10;
       pts = [];
-      for (j = 0; j <= 14; j++) {
-        t = j / 14; x = tailX + (hx - 26 * S - tailX) * t;
+      for (j = 0; j <= 13; j++) {
+        t = wT0 + (1 - wT0) * j / 13; x = tailX + wakeSpan * t;
         wave = Math.sin(x * 0.045 - u * 15 + aid * 0.4 + i * 0.9) * hw * 0.32 * t + (i - (lanes - 1) / 2) * hw * (0.26 + 0.44 * t);
         pts.push(x, wave);
       }
       strokePath(ctx, pts, i === 0 ? 6 : 5, PR.edge, life * 0.68);
       strokePath(ctx, pts, i === 0 ? 3.2 : 2.4, wakeCols[i % 3], life * (0.95 - i * 0.06));
-      if (i === 0 && !low) strokePath(ctx, pts.slice(14), 2, PR.white, life);
+      if (i < 2) {
+        var wHi = [];
+        for (j = 0; j < pts.length; j += 4) wHi.push(pts[j], pts[j + 1] - 2.2);
+        strokePath(ctx, wHi, 2, i === 0 ? PR.white : PR.rose, life * (i === 0 ? 0.74 : 0.55));
+      }
+      if (i === 0) {
+        var wTail = [];
+        for (j = 0; j <= 2; j++) {
+          t = wT0 * j / 2; x = tailX + wakeSpan * t;
+          wTail.push(x, Math.sin(x * 0.045 - u * 15 + aid * 0.4 + i * 0.9) * hw * 0.32 * t + (i - (lanes - 1) / 2) * hw * (0.26 + 0.44 * t));
+        }
+        strokePath(ctx, wTail, 2, PR.white, life * 0.6);
+      }
+      var wCore = [];
+      for (j = 0; j <= 6; j++) {
+        t = 0.48 + 0.51 * j / 6; x = tailX + wakeSpan * t;
+        wCore.push(x, Math.sin(x * 0.045 - u * 15 + aid * 0.4 + i * 0.9) * hw * 0.32 * t + (i - (lanes - 1) / 2) * hw * (0.26 + 0.44 * t));
+      }
+      if (i < 2) strokePath(ctx, wCore, 2, PR.white, life * (i === 0 ? 0.96 : 0.6));
     }
     /* 2) skewed refraction beams behind the wake */
     if (!low) {
@@ -1146,6 +1179,9 @@
         var bx0 = tailX + (hx - tailX) * (0.16 + i * 0.20), by0 = -hw * (0.5 + i * 0.28) + 6;
         linePx(ctx, bx0, by0 + 10, bx0 + 70 * S, by0 - 8, i === 0 ? PR.cyan : (i === 1 ? PR.gold : PR.rose), life * 0.48, 2);
         linePx(ctx, bx0 + 18, by0 + 12, bx0 + 88 * S, by0 - 6, PR.white, life * 0.42, 2);
+        /* leading glint + fine tail at the beam tip */
+        px(ctx, bx0 + 68 * S, by0 - 9, 2, 2, PR.white, life * 0.82);
+        linePx(ctx, bx0 + 72 * S, by0 - 9, bx0 + 82 * S, by0 - 11, i === 0 ? PR.cyan : PR.rose, life * 0.5, 2);
       }
     }
     /* 3) crystal road: glass spikes scattered under the line */
@@ -1163,6 +1199,8 @@
       if (low) px(ctx, x - 1, y, 2, 2, i % 2 ? PR.white : PR.rose, life * (1 - k * 0.72));
       else if (i % 3 === 0) glassShard(ctx, x, y, 9 + 5 * hash(i, aid + 27), 3.2, k * 2.2 + i, life * (1 - k * 0.7) * 0.9, false, i + aid + 3);
       else petal(ctx, x, y, 6 + 4 * hash(i, aid + 29), 3, k * 3 + i, 0.28, i % 2 ? PR.rose : COL.rose, COL.tone, PR.white, life * (1 - k * 0.7) * 0.95, true, i + aid);
+      /* NP polish: 2px fine trail behind every third trailing petal / shard */
+      if (i % 3 === 0) strokePath(ctx, [x + 5, y + 1, x + 13 + 6 * k, y + 2 + 2 * k], 2, i % 2 ? PR.rose : PR.white, life * (1 - k * 0.72) * 0.55);
     }
     /* 5) leading prism star + cross needles */
     var hk = 1 - smooth(0, 0.24, u);
@@ -1174,6 +1212,18 @@
         linePx(ctx, sx, sy - 14, sx, sy + 14, PR.cyan, life * 0.75 * hk, 2);
       }
     }
+    /* 5b) NP polish: leader motes racing ahead of the crystal spire, 2px heads + tapered tails */
+    var hn = low ? 1 : 4;
+    for (i = 0; i < hn; i++) {
+      k = frac(u * 1.65 + hash(i, aid + 131));
+      var ldx = Math.min(L - 6, hx + (64 + 6 * hash(i, aid + 133) + k * (46 + 18 * hash(i, aid + 135))) * S);
+      var ldy = -80 * S + (hash(i, aid + 137) - 0.5) * 44 * S - k * 8;
+      var ltl = (12 + 10 * hash(i, aid + 139)) * S;
+      var lka = life * Math.sin(PI * clamp(k, 0.05, 0.95));
+      strokePath(ctx, [ldx - ltl, ldy + 1, ldx, ldy], 2, i % 3 === 0 ? PR.white : (i % 2 ? PR.rose : PR.cyan), lka * 0.82);
+      px(ctx, ldx - 1, ldy - 1, 2, 2, i % 3 === 0 ? PR.white : PR.gold, lka);
+    }
+    strokePath(ctx, [hx + 61 * S, -82 * S, Math.min(L - 4, hx + 104 * S), -98 * S], 2, PR.white, life * 0.42);
     /* 6) the crystal horse itself */
     drawGlassHorse(ctx, hx, 0, S, u, low, life, aid);
     ctx.restore();
@@ -1230,6 +1280,22 @@
       poly(ctx, [ca * R * 0.14, sa * R * 0.14, ca * len + nx * wid * 0.30 + 6, sa * len + ny * wid * 0.30 - 10, ca * len + nx * wid * 1.8 - 6, sa * len + ny * wid * 1.8 + 8], i % 2 ? cols[i % 7] : cols[(i + 2) % 7], 0.26 * a);
       poly(ctx, [ca * R * 0.14, sa * R * 0.14, ca * len + nx * wid * 1.8 - 6, sa * len + ny * wid * 1.8 + 8, ca * len + nx * wid * 2.9 - 14, sa * len + ny * wid * 2.9 + 18], i % 2 ? cols[(i + 1) % 7] : cols[(i + 3) % 7], 0.18 * a);
       linePx(ctx, ca * R * 0.20, sa * R * 0.20, ca * len + nx * wid * 0.6, sa * len + ny * wid * 0.6, PR.white, 0.40 * a, 2);
+      /* NP polish: 2px rim light along the upper flank of alternate beams */
+      if (i % 2 === 0) strokePath(ctx, [ca * R * 0.26 + nx * wid * 0.30, sa * R * 0.26 + ny * wid * 0.30,
+        ca * len * 0.94 + nx * wid * 0.30 + 6, sa * len * 0.94 + ny * wid * 0.30 - 10], 2,
+        cols[i % 7], 0.5 * a);
+    }
+    /* NP polish: leader motes climbing the fan, each with a 2px tail */
+    var lm = low ? 2 : 4;
+    for (i = 0; i < lm; i++) {
+      var ms = frac(u * 1.35 + hash(i, aid + 151));
+      var ma = -PI * 0.92 + (i / Math.max(1, lm - 1)) * PI * 0.84 + 0.02 * Math.sin(u * 5 + i);
+      var ml = R * (0.62 + 0.14 * hash(i, aid + 153)) * (0.80 + 0.20 * Math.sin(PI * clamp(u, 0, 1)));
+      var mx2 = Math.cos(ma) * ml * (0.35 + 0.65 * ms);
+      var my2 = Math.sin(ma) * ml * (0.35 + 0.65 * ms) - 6;
+      var mal = a * Math.sin(PI * clamp(ms, 0.05, 0.95));
+      strokePath(ctx, [mx2, my2 + 12, mx2, my2], 2, i % 2 ? PR.white : PR.rose, mal * 0.7);
+      px(ctx, mx2 - 1, my2 - 1, 2, 2, i % 3 === 0 ? PR.gold : PR.white, mal);
     }
     ctx.restore();
   }
@@ -1285,8 +1351,25 @@
         glassShard(ctx, Math.cos(ang) * gr * 1.34, Math.sin(ang) * gr * 1.34, 12, 5, ang + PI / 2, chargeA * 0.85, low, i + aid);
         linePx(ctx, Math.cos(ang) * gr * 1.14, Math.sin(ang) * gr * 1.14, Math.cos(ang) * gr * 1.03, Math.sin(ang) * gr * 1.03, PR.white, 0.75 * chargeA, 2);
       }
-      /* crystal guillotine frame + rope + descending blade (gone by u=0.135 as it shatters) */
-      if (u < 0.135) {
+      /* NP polish: 2px rim arc + converging motes with tails (charge pulls inward) */
+      for (i = 0; i < (low ? 2 : 4); i++) {
+        var cra0 = rotC + i * TAU / (low ? 2 : 4) + 0.2, cra1 = cra0 + TAU / (low ? 2 : 4) * 0.55;
+        arcStroke(ctx, 0, 0, gr + 3, cra0, cra1, 2, i % 2 ? PR.rose : PR.white, 0.55 * chargeA);
+      }
+      for (i = 0; i < (low ? 2 : 4); i++) {
+        k = frac(u * 1.4 + hash(i, aid + 101));
+        ang = rotC + i * TAU / (low ? 2 : 6) + 0.2 * Math.sin(u * 8 + i);
+        rad = gr * (1.90 - 1.02 * k);
+        strokePath(ctx, [Math.cos(ang) * rad * 1.16, Math.sin(ang) * rad * 1.16, Math.cos(ang) * rad, Math.sin(ang) * rad], 2,
+          i % 2 ? PR.rose : PR.white, chargeA * Math.sin(PI * clamp(k, 0.05, 0.95)) * 0.72);
+        px(ctx, Math.cos(ang) * rad - 1, Math.sin(ang) * rad - 1, 2, 2, i % 3 === 0 ? PR.gold : PR.white,
+          chargeA * Math.sin(PI * clamp(k, 0.05, 0.95)));
+      }
+      /* crystal guillotine frame + rope + descending blade: alpha fades 0.105->0.148 into the
+       * shatter (previously it popped off at a hard u<0.135 cutoff) */
+      var frameA = chargeA * (1 - smooth(0.105, 0.148, u));
+      if (frameA > 0.008) {
+        chargeA = frameA;
         var gwc = 66, gtop = -214, gbot = 52;
         linePx(ctx, -gwc, gtop, -gwc, gbot, PR.edge, 0.86 * chargeA, 9);
         linePx(ctx, -gwc, gtop, -gwc, gbot, PR.pale, 0.90 * chargeA, 4);
@@ -1311,6 +1394,8 @@
         linePx(ctx, -bw, bTop, -bw + 1, bTop + bh * 0.80, PR.white, 0.85 * chargeA, 2);
         linePx(ctx, -bw - 2, bTop + bh * 0.80, 10, bTop + bh, PR.white, 0.96 * chargeA, 3);
         linePx(ctx, 10, bTop + bh, bw + 4, bTop + bh * 0.72, PR.rose, 0.95 * chargeA, 3);
+        /* NP polish: 2px white-hot core running down the blade */
+        linePx(ctx, 0, bTop + 8, 4, bTop + bh - 12, PR.white, 0.72 * chargeA, 2);
         star4(ctx, 0, bTop + 2, low ? 8 : 12, PR.white, 0.86 * chargeA, 0.2, low);
       }
     }
@@ -1323,12 +1408,23 @@
       ctx.save();
       ctx.strokeStyle = PR.edge; ctx.globalAlpha = clamp(0.68 * shockK, 0, 1); ctx.lineWidth = 7;
       ctx.beginPath(); ctx.ellipse(0, 62, sr, sr * 0.42, 0, 0, TAU); ctx.stroke();
-      ctx.strokeStyle = PR.white; ctx.globalAlpha = clamp(0.90 * shockK, 0, 1); ctx.lineWidth = 3;
+      ctx.strokeStyle = PR.white; ctx.globalAlpha = clamp(0.90 * shockK, 0, 1); ctx.lineWidth = 2;
       ctx.beginPath(); ctx.ellipse(0, 62, sr, sr * 0.42, 0, 0, TAU); ctx.stroke();
       if (!low) {
         ctx.strokeStyle = PR.cyan; ctx.globalAlpha = clamp(0.55 * shockK, 0, 1); ctx.lineWidth = 2;
         ctx.beginPath(); ctx.ellipse(0, 62, sr * 1.05, sr * 0.44, 0, 0, TAU); ctx.stroke();
       }
+      ctx.restore();
+    }
+    /* NP polish: 2px echo ellipse peels off the shock and settles toward the crown ring */
+    var echoK = smooth(0.18, 0.34, u) * (1 - smooth(0.56, 0.78, u));
+    if (echoK > 0.01) {
+      var echoR = (150 + 250 * easeOut(clamp((u - 0.07) / 0.36, 0, 1), 2.2)) * (1 + 0.20 * smooth(0.18, 0.78, u));
+      ctx.save();
+      ctx.strokeStyle = PR.edge; ctx.globalAlpha = clamp(0.34 * echoK, 0, 1); ctx.lineWidth = 5;
+      ctx.beginPath(); ctx.ellipse(0, 62, echoR, echoR * 0.42, 0, 0, TAU); ctx.stroke();
+      ctx.strokeStyle = PR.rose; ctx.globalAlpha = clamp(0.58 * echoK, 0, 1); ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.ellipse(0, 62, echoR, echoR * 0.42, 0, 0, TAU); ctx.stroke();
       ctx.restore();
     }
     if (shatterK > 0.01) {
@@ -1357,6 +1453,11 @@
       garlandArc(ctx, rr * 0.955, a0 - 1.45, a0 - 0.25, life, low, PR.gold);
       garlandArc(ctx, rr * 0.955, a0 + 1.10, a0 + 2.30, life * 0.9, low, PR.rose);
       if (!low) garlandArc(ctx, rr * 0.57, a0 + 2.70, a0 + 3.75, life * 0.65, true, PR.sky);
+      /* NP polish: 2px outer ring layer riding just inside the fringe, opens with rr */
+      for (i = 0; i < (low ? 2 : 4); i++) {
+        ang = a0 + i * TAU / (low ? 2 : 4) + 0.34 + u * 0.25;
+        arcStroke(ctx, 0, 0, rr * 0.995, ang, ang + (low ? 0.9 : 0.72), 2, i % 2 ? PR.white : PR.rose, life * 0.55);
+      }
       for (i = 0; i < (low ? 4 : 10); i++) {
         ang = a0 + i * TAU / 10 - 0.25;
         rad = rr * (i % 2 ? 0.61 : 0.76);
@@ -1409,6 +1510,8 @@
         var ec = i % 5 === 0 ? PR.white : (i % 4 === 0 ? PR.rose : (i % 3 === 0 ? PR.gold : (i % 2 ? PR.cyan : PR.sky)));
         px(ctx, x, y, 2, i % 5 === 0 ? 4 : 2, ec, Math.sin(PI * clamp(k, 0.04, 0.96)) * (0.55 + 0.40 * mainA));
         if (!low && i % 3 === 0) px(ctx, x - 2, y + 3, 2, 2, PR.gold, (1 - k) * 0.5 * mainA);
+        /* NP polish: 2px fine trail under rising prism motes (normal only) */
+        if (!low && i % 2 === 0) px(ctx, x, y + 4, 2, 6, i % 4 === 0 ? PR.white : PR.rose, mainA * (1 - k) * 0.45);
       }
     }
 
@@ -1416,16 +1519,21 @@
     if (agl > 0.012) {
       var agS = 1 - 0.25 * smooth(0.80, 1, u);
       for (i = 0; i < (low ? 2 : 5); i++) {
-        ang = -PI * 0.86 + (i / (low ? 1 : 4)) * PI * 0.72 + 0.03 * Math.sin(u * 4 + i);
+        /* residual beams reuse the main fan's 7 ray angles (shorter, fading) so the fan thins
+         * instead of a second unrelated fan appearing */
+        var aj = low ? (i === 0 ? 1 : 5) : (i + 1);
+        ang = -PI * 0.92 + (aj / 6) * PI * 0.84 + 0.02 * Math.sin(u * 5 + aj);
         var alen = r * (0.50 + 0.12 * hash(i, aid + 71)) * agS;
         linePx(ctx, Math.cos(ang) * 46, -60 + Math.sin(ang) * 46, Math.cos(ang) * alen, -60 + Math.sin(ang) * alen, i % 2 ? PR.rose : PR.cyan, 0.42 * agl, 2);
         linePx(ctx, Math.cos(ang) * 70, -60 + Math.sin(ang) * 70, Math.cos(ang) * alen * 0.86, -60 + Math.sin(ang) * alen * 0.86, PR.white, 0.32 * agl, 2);
       }
-      /* crown ghost re-drawn faint + residual halo */
+      /* crown ghost re-drawn faint + residual halo (ring echoes contract from 0.56r to 0.30r) */
       lilyCrown(ctx, 0, -110 - 10 * smooth(0.66, 0.95, u), 196, 64, agl * 0.46, low, u, aid);
-      arcStroke(ctx, 0, 50, r * 0.30, a0 + 0.2, a0 + 1.3, 4, PR.edge, 0.42 * agl);
-      arcStroke(ctx, 0, 50, r * 0.30, a0 + 0.2, a0 + 1.3, 2, PR.rose, 0.70 * agl);
-      arcStroke(ctx, 0, 50, r * 0.30, a0 + 2.2, a0 + 3.0, 2, PR.cyan, 0.62 * agl);
+      var agRr = r * (0.56 - 0.26 * smooth(0.66, 0.97, u));
+      arcStroke(ctx, 0, 50, agRr, a0 + 0.2, a0 + 1.3, 4, PR.edge, 0.42 * agl);
+      arcStroke(ctx, 0, 50, agRr, a0 + 0.2, a0 + 1.3, 2, PR.rose, 0.70 * agl);
+      arcStroke(ctx, 0, 50, agRr + 6, a0 + 2.2, a0 + 3.0, 2, PR.cyan, 0.62 * agl);
+      arcStroke(ctx, 0, 0, agRr + 2, a0 + 0.5, a0 + 1.1, 2, PR.white, 0.5 * agl);
       /* rising embers */
       for (i = 0; i < (low ? 4 : 18); i++) {
         k = frac((u - 0.62) * 1.05 + hash(i, aid + 81));
@@ -1434,6 +1542,7 @@
         y = 40 + Math.sin(ang) * dd * 0.30 - k * 300;
         x = Math.cos(ang) * dd + 5 * Math.sin(k * 7 + i);
         px(ctx, x, y, 2, i % 4 === 0 ? 4 : 2, i % 3 === 0 ? PR.white : (i % 2 ? PR.rose : PR.gold), Math.sin(PI * clamp(k, 0.05, 0.95)) * agl * 0.85);
+        if (!low && i % 2 === 0) px(ctx, x, y + 4, 2, 6, i % 3 === 0 ? PR.white : PR.rose, agl * (1 - k) * 0.45);
       }
       /* residual centre star */
       star4(ctx, 0, 0, (low ? 8 : 14) * (0.7 + 0.3 * agS), PR.white, 0.86 * agl, u * 0.6, low);

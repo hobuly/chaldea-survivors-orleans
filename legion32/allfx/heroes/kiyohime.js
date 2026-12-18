@@ -539,33 +539,51 @@
     ctx.restore();
   }
 
-  /* Bounded screen-centre release flash (canvas space). Low tier keeps ~half. */
+  /* Bounded screen-centre release flash (canvas space): tapered 2px lens bars + small hot core.
+   * No solid block; low tier keeps the same silhouette at ~60% intensity. */
   function centerFlash(ctx, alpha, k, low, spec) {
     if (alpha <= 0.004) return;
     var cw = (ctx.canvas && +ctx.canvas.width) || 1024, ch = (ctx.canvas && +ctx.canvas.height) || 576;
     var cx = cw * 0.5, cy = ch * 0.5;
+    k = clamp(k == null ? 0.6 : k, 0, 1);
+    var A = clamp(alpha, 0, 1) * (low ? 0.62 : 1);
     ctx.save();
     if (ctx.setTransform) ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.globalCompositeOperation = 'lighter';
-    /* horizontal lens band (bounded, <= 86% width) */
-    var sw = Math.min(cw * 0.86, cw * (0.46 + 0.36 * k)), sh = Math.max(4, Math.round((low ? 6 : 10) * (1 - 0.35 * k) / 2) * 2);
-    ctx.fillStyle = spec.gold || '#fff';
-    ctx.globalAlpha = clamp(alpha * (low ? 0.22 : 0.50), 0, 1);
-    ctx.fillRect(snap(cx - sw * 0.5), snap(cy - sh * 0.5), Math.round(sw / 2) * 2, sh);
-    /* vertical counter-band (short, <= 34% height) */
-    var vh = Math.min(ch * 0.34, ch * (0.16 + 0.14 * k)), vw = Math.max(4, Math.round((low ? 6 : 8) / 2) * 2);
-    ctx.fillStyle = spec.pale || '#fff';
-    ctx.globalAlpha = clamp(alpha * (low ? 0.18 : 0.40), 0, 1);
-    ctx.fillRect(snap(cx - vw * 0.5), snap(cy - vh * 0.5), vw, Math.round(vh / 2) * 2);
-    /* bright core: nested pixel cells, not a full-screen wash */
-    var W = Math.min(cw * (0.20 + 0.16 * k), cw * 0.40), H = Math.min(ch * (0.10 + 0.10 * k), ch * 0.22);
+    var g = spec.gold || '#fff', p = spec.pale || '#fff';
+    function bar(w, h, col, a) {
+      w = Math.round(w / 2) * 2; h = Math.max(2, Math.round(h / 2) * 2);
+      if (w <= 0 || a <= 0.004) return;
+      ctx.fillStyle = col; ctx.globalAlpha = clamp(a, 0, 1);
+      ctx.fillRect(snap(cx - w * 0.5), snap(cy - h * 0.5), w, h);
+    }
+    /* horizontal lens: three centred bars, longest <= 84% width */
+    var bw = Math.min(cw * 0.84, cw * (0.30 + 0.50 * k));
+    bar(bw, 4, g, A * 0.30);
+    bar(bw * 0.56, 6, p, A * 0.38);
+    bar(bw * 0.24, 8, '#ffffff', A * 0.48);
+    /* vertical counter band: short, <= 30% height */
+    var bh = Math.min(ch * 0.30, ch * (0.10 + 0.18 * k));
+    bar(4, bh, p, A * 0.26);
+    bar(6, bh * 0.46, '#ffffff', A * 0.36);
+    /* hot core: nested small cells, not a white slab */
+    var W = (low ? 30 : 48) + 20 * k, H = (low ? 18 : 26) + 14 * k;
     ctx.fillStyle = '#ffffff';
-    ctx.globalAlpha = clamp(alpha * (low ? 0.26 : 0.56), 0, 1);
+    ctx.globalAlpha = clamp(A * 0.46, 0, 1);
     ctx.fillRect(snap(cx - W * 0.5), snap(cy - H * 0.5), Math.round(W / 2) * 2, Math.round(H / 2) * 2);
-    ctx.fillStyle = '#ffffff';
-    ctx.globalAlpha = clamp(alpha * (low ? 0.18 : 0.36), 0, 1);
-    var W2 = W * 0.52, H2 = H * 0.56;
-    ctx.fillRect(snap(cx - W2 * 0.5), snap(cy - H2 * 0.5), Math.round(W2 / 2) * 2, Math.round(H2 / 2) * 2);
+    ctx.globalAlpha = clamp(A * 0.62, 0, 1);
+    ctx.fillRect(snap(cx - W * 0.28), snap(cy - H * 0.28), Math.round(W * 0.56 / 2) * 2, Math.round(H * 0.56 / 2) * 2);
+    /* thin diagonal streaks (normal only) */
+    if (!low) {
+      var dx = cw * (0.045 + 0.030 * k), dy = ch * 0.030;
+      var n = Math.max(3, Math.ceil(Math.max(dx, dy) / 2));
+      ctx.fillStyle = p; ctx.globalAlpha = clamp(A * 0.24, 0, 1);
+      for (var s = 1; s <= n; s++) {
+        var q = s / n;
+        ctx.fillRect(snap(cx + dx * q), snap(cy + dy * q), 2, 2);
+        ctx.fillRect(snap(cx - dx * q), snap(cy - dy * q), 2, 2);
+      }
+    }
     ctx.restore();
   }
 
@@ -655,15 +673,21 @@
   }
 
   /* NP fan spine: one serpent-of-flame ribbon curling inside the cone's throat (no ring wall). */
-  function npFanSpine(ctx, ang, half, R, phase, life, low, seed) {
+  function npFanSpine(ctx, ang, half, R, phase, life, low, seed, grow) {
+    grow = clamp(grow == null ? 1 : grow, 0, 1);
+    var qEnd = 0.24 + 0.76 * grow;
     var a0 = ang - half * 0.82, a1 = ang + half * 0.82;
     var xF = function (q) { var a = lerp(a0, a1, q); var rr = R * (0.26 + 0.15 * Math.sin(q * PI * 1.85 + 0.5) + 0.05 * Math.sin(q * PI * 3.1 + phase * 0.3)); return Math.cos(a) * rr; };
     var yF = function (q) { var a = lerp(a0, a1, q); var rr = R * (0.26 + 0.15 * Math.sin(q * PI * 1.85 + 0.5) + 0.05 * Math.sin(q * PI * 3.1 + phase * 0.3)); return Math.sin(a) * rr; };
     var brk = brokenFn(seed + 41, 2, 0.06);
-    strokeLayers(ctx, xF, yF, 0, 1, function (q) { return 2 + (low ? 7 : 13) * Math.pow(smooth(0.05, 0.90, q), 1.2); },
+    strokeLayers(ctx, xF, yF, 0, qEnd, function (q) { return 2 + (low ? 7 : 13) * Math.pow(smooth(0.05, 0.90, q), 1.2); },
       low ? FIRE_LOW : FIRE_LAYERS, life * 0.90, function (t, q) { return q < 0.52 && brk(t, q); });
-    var hx = xF(1), hy = yF(1);
-    flameCrest(ctx, hx, hy, ang + half * 0.55, clamp(R * 0.085, 16, 30), life * 0.92, low, (seed + 47) & 0x7fffffff, true);
+    /* 2px white-hot edge along the front half of the growing spine (normal only) */
+    if (!low) strokeFn(ctx, xF, yF, qEnd * 0.58, qEnd, function () { return 2; }, COL.pale, life * 0.72,
+      function (t, q) { return q > 0.30 && q < 0.42; });
+    var hx = xF(qEnd), hy = yF(qEnd);
+    flameCrest(ctx, hx, hy, ang + half * 0.55, clamp(R * 0.085, 16, 30) * (0.58 + 0.42 * grow), life * 0.92, low, (seed + 47) & 0x7fffffff, true);
+    pxCell(ctx, hx + Math.cos(ang + half * 0.55) * 10, hy + Math.sin(ang + half * 0.55) * 10, 4, 2, COL.core, life * 0.84);
   }
 
   /* ================================================================
@@ -723,12 +747,20 @@
       }
 
       /* ---- 起手: ignition seal at the origin (fire ring, bell shadow, inward flames) ---- */
-      var ign = 1 - smooth(0.04, 0.30, u);
-      if (ign > 0.004 && elapsed < 0.14) {
+      /* ignition seal fades continuously into the body (no hard cut at 0.14s) */
+      var ign = (1 - smooth(0.05, 0.34, u)) * smooth(0.0, 0.03, u + 0.01);
+      if (ign > 0.004) {
         var ignA = life * ign, isx = 6, isy = 0;
         ellipseArc(ctx, isx, isy, 44, 30, 0.15 + u * 2.4, 0.15 + u * 2.4 + 1.6, COL.deep, 0.90 * ignA, 6);
         ellipseArc(ctx, isx, isy, 42, 28, 0.30 + u * 2.4, 0.30 + u * 2.4 + 0.9, COL.tone, 0.90 * ignA, 2);
         ellipseArc(ctx, isx, isy, 30, 20, 3.30 - u * 3.2, 3.30 - u * 3.2 + 1.2, COL.rim, 0.86 * ignA, 2);
+        /* 2px outer rim + rotating rune ticks around the ignition seal */
+        ellipseArc(ctx, isx, isy, 53, 36, -0.40 + u * 1.8, 0.46 + u * 1.8, COL.pale, 0.62 * ignA, 2);
+        var iqN = low ? 2 : 6;
+        for (var iq = 0; iq < iqN; iq++) {
+          var ia2 = 0.18 + (iq / iqN) * 1.9 + u * 1.5;
+          pxCell(ctx, isx + Math.cos(ia2) * 53, isy + Math.sin(ia2) * 36, 2, 4, iq % 2 ? COL.gold : COL.pale, 0.78 * ignA);
+        }
         for (var is = 0; is < (low ? 2 : 5); is++) {
           var ia = -PI * 0.5 + (is - ((low ? 2 : 5) - 1) / 2) * 0.42, ir0 = 62 + 8 * hs(id, 900 + is);
           pxLine(ctx, isx + Math.cos(ia) * ir0, isy + Math.sin(ia) * ir0 * 0.62, isx + Math.cos(ia) * 16, isy + Math.sin(ia) * 16 * 0.62,
@@ -738,8 +770,8 @@
         flameCrest(ctx, isx + 2, isy - 2, -PI * 0.5, 40 + 26 * smooth(0, 0.12, u), ignA, low, (id ^ 0x7131) & 0x7fffffff, true);
       }
 
-      /* ---- release origin burst: white-hot core + shock ring ---- */
-      var burst = 1 - smooth(0.10, 0.50, u);
+      /* ---- release origin burst: white-hot core + shock ring (emerges over the first ticks) ---- */
+      var burst = (1 - smooth(0.10, 0.50, u)) * smooth(-0.02, 0.045, u);
       if (burst > 0.004) {
         var brR = 26 + 54 * easeOut(clamp(u / 0.30, 0, 1));
         ellipseArc(ctx, 8, 0, brR, brR * 0.66, 0.22 + u * 0.5, 0.22 + u * 0.5 + 1.35, COL.deep, 0.90 * burst * life, 6);
@@ -790,6 +822,14 @@
         var bfn = brokenFn(id + li * 19, primary ? (low ? 1 : 2) : 2, primary ? 0.035 : 0.060);
         strokeLayers(ctx, xAt, yAt, 0, 1, wFn, low ? FIRE_LOW : FIRE_LAYERS, life * (primary ? 1 : 0.90),
           function (t, q) { return q < 0.56 && bfn(t, q); });
+        if (primary && !low) {
+          /* 2px pale edge riding the top of the spine + detached tail streak (normal only) */
+          strokeFn(ctx, xAt, (function (yFn2, thC) { return function (t) { return yFn2(t) - thC * 0.40 * (1 - 0.50 * smooth(0.82, 1, t)); }; })(yAt, thickC),
+            0.52, 0.97, function () { return 2; }, COL.pale, life * 0.74, function (t, q) { return q > 0.22 && q < 0.36; });
+          var tailx0 = Math.max(0, xStart - 18);
+          pxLine(ctx, tailx0, yAt(0), xStart + 2, yAt(0), COL.tone, life * 0.52, 2);
+          pxCell(ctx, tailx0 - 2, yAt(0), 2, 2, COL.core, life * 0.70);
+        }
         if (!primary || !low) {
           strokeFn(ctx, xAt, yAt, 0, 0.22, function () { return 2; }, li % 2 ? COL.rim : COL.tone, life * 0.78,
             function (t, q) { return (q > 0.30 && q < 0.46) || (q > 0.68 && q < 0.82); });
@@ -813,16 +853,27 @@
                 function () { return 2; }, bq % 2 ? COL.gold : COL.rim, life * 0.82, null);
             }
           }
-          /* flame tip at the advancing end of the spine (the origin dragon head is the cast anchor) */
+          /* flame tip at the advancing end of the spine: grows in as it clears the body (no full-size pop) */
           var farCs = clamp(headS * 0.48, 30, 52);
-          if (xEnd > xStart + farCs) {
-            flameCrest(ctx, Math.min(len - farCs - 2, xEnd - farCs * 0.30), yAt(1), 0, farCs, life * 0.90, low, (id ^ 0x6b41) & 0x7fffffff, true);
+          var fg = clamp((xEnd - xStart - farCs) / Math.max(8, farCs * 0.7), 0, 1);
+          if (fg > 0.01) {
+            flameCrest(ctx, Math.min(len - farCs - 2, xEnd - farCs * 0.30), yAt(1), 0, farCs * (0.55 + 0.45 * fg), life * 0.90 * fg, low, (id ^ 0x6b41) & 0x7fffffff, true);
+            if (!low && fg > 0.5) {
+              /* leading hot flecks ahead of the far flame crest */
+              var ftx = Math.min(len - 8, xEnd - farCs * 0.30 + farCs * 0.86), fty = yAt(1);
+              pxCell(ctx, ftx, fty - 4, 4, 2, COL.core, life * 0.86 * fg);
+              pxCell(ctx, Math.min(len - 4, ftx + 6), fty - 10, 2, 2, COL.gold, life * 0.78 * fg);
+            }
           }
         } else {
-          var bx = Math.min(xEnd, len - 26), by = yAt(1);
-          var cs = clamp(thickC * 2.1, 14, 40);
-          bx = Math.min(bx, len - cs - 2);
-          if (bx > xStart + cs * 0.5) flameCrest(ctx, bx, by, 0, cs, life * 0.90, low, (id ^ (0x51ed + li * 73)) & 0x7fffffff, true);
+          /* side-lane crests emerge with the lane instead of popping at full size on frame 0 */
+          var cg = smooth(0.02, 0.24, u);
+          if (cg > 0.004) {
+            var bx = Math.min(xEnd, len - 26), by = yAt(1);
+            var cs = clamp(thickC * 2.1, 14, 40) * (0.50 + 0.50 * cg);
+            bx = Math.min(bx, len - cs - 2);
+            if (bx > xStart + cs * 0.5) flameCrest(ctx, bx, by, 0, cs, life * 0.90 * cg, low, (id ^ (0x51ed + li * 73)) & 0x7fffffff, true);
+          }
         }
       }
 
@@ -842,6 +893,13 @@
         var byp = (farHead ? primHeadY : 0) - 56 * bs;
         pxLine(ctx, bxp, byp + 8 * bs + 22, bxp + 3, byp - 20 * bs, COL.gold, hAlpha * 0.86, 2);
         bellGlyph(ctx, bxp, byp, bs, hAlpha * 0.96, low, !low);
+        /* two thin sound arcs above the temple bell (normal only) */
+        if (!low) {
+          for (var be = 0; be < 2; be++) {
+            var ber = 10 + be * 7 + 3 * Math.sin(phase + be);
+            ellipseArc(ctx, bxp, byp - 18 * bs, ber, ber * 0.55, -PI * 0.88, -PI * 0.12, be ? COL.gold : COL.rim, hAlpha * (0.54 - 0.16 * be), 2);
+          }
+        }
         if (!low) star4(ctx, Math.min(len - 4, farHead ? hxP + headS * 0.52 : headS * 0.92), (farHead ? primHeadY : 0) - 12, clamp(headS * 0.10, 6, 11), life * 0.92);
       }
 
@@ -921,11 +979,21 @@
     var npTier = R >= 240;
     var npStart = npTier ? npAnchor(state, fx) : -1;
     var elapsed = npStart >= 0 ? (fx.start + u * dur - npStart) : -1;
+    /* NP breath LOD: fan #1 is the full cone; later pulses keep the leading lanes only, and every
+     * NP fan shares one smooth fade after elapsed 1.15s (no 5x duplicated fire, no hard end). */
+    var npPhase = !npTier ? 0 : (elapsed < 0 ? 0 : (elapsed < 0.26 ? 0 : (elapsed < 0.55 ? 1 : 2)));
+    if (npTier) {
+      var inA = 0.55 + 0.45 * smooth(0.0, 0.10, u);
+      var tailOut = elapsed < 0 ? 1 : 1 - 0.95 * smooth(1.15, 1.85, elapsed);
+      life *= inA * tailOut;
+      if (life <= 0.004) return;
+    }
     var half = arc * 0.5;
 
-    var headR = R * (0.54 + 0.35 * easeOut(clamp(u / 0.34, 0, 1)));
+    var headBase = npTier ? 0.34 : 0.54;
+    var headR = R * (headBase + (0.87 - headBase) * easeOut(clamp(u / 0.34, 0, 1)));
     if (headR > R * 0.87) headR = R * 0.87;
-    var tailR = R * 0.27 * smooth(0.32, 0.94, u);
+    var tailR = R * 0.27 * smooth(npTier ? 0.10 : 0.32, 0.94, u);
     var phase = TAU * 2.1 * dur * u * (0.9 + 0.2 * hs(id, 1)) + hs(id, 2) * TAU;
     var lanes;
     if (low) lanes = [{ th: 0.10, len: 0.98, sx: 0.56, rho: 1.0, dir: 0.42 }];
@@ -940,13 +1008,15 @@
       { th: -0.02, len: 1.00, sx: 1.00, rho: 1.00, dir: 0.54 },
       { th: 0.50, len: 0.72, sx: 0.62, rho: 0.86, dir: 0.38 }
     ];
+    if (npTier && !low && npPhase > 0) lanes = [lanes[1], lanes[2]];
+    var leadIdx = npTier ? (low ? 0 : (npPhase === 0 ? 1 : 0)) : (low ? 0 : 1);
 
     ctx.save();
     try {
       ctx.translate(snap(x), snap(y));
 
       for (var li = 0; li < lanes.length; li++) {
-        var ln = lanes[li];
+        var ln = lanes[li], isLead = (li === leadIdx);
         var base = ang + ln.th * half + (hs(id, 10 + li) - 0.5) * 0.10;
         var endR = Math.max(tailR + 10, headR * ln.len + (low ? 0.04 : 0) * R);
         if (endR > R * 0.90) endR = R * 0.90;
@@ -968,9 +1038,14 @@
         var wFn = function (t) {
           return 2 + (maxWC - 2) * Math.pow(smooth(0.04, 0.92, t), 1.25);
         };
-        var b = brokenFn(id + li * 17, 2, li === 1 ? 0.045 : 0.07);
+        var b = brokenFn(id + li * 17, 2, isLead ? 0.045 : 0.07);
         var skip = function (t, q) { return q < 0.64 && b(t, q); };
-        strokeLayers(ctx, xFn, yFn, 0, 1, wFn, low ? FIRE_LOW : FIRE_LAYERS, life * (li === 1 ? 1 : 0.90), skip);
+        strokeLayers(ctx, xFn, yFn, 0, 1, wFn, low ? FIRE_LOW : FIRE_LAYERS, life * (isLead ? 1 : 0.90), skip);
+        /* 2px pale edge along the last third of the lead lane (normal only) */
+        if (!low && isLead) {
+          strokeFn(ctx, xFn, yFn, 0.60, 0.94, function () { return 2; }, COL.pale, life * 0.72,
+            function (t, q) { return q > 0.24 && q < 0.38; });
+        }
         /* isolated tail scales */
         if (!low) {
           for (var si = 0; si < 4; si++) {
@@ -987,13 +1062,14 @@
         var cs = R * (big ? 0.158 : 0.165) * ln.sx;
         cs = clamp(cs, 16, 58);
         cs = Math.min(cs, Math.max(10, R * 0.955 - Math.sqrt(hx * hx + hy * hy) - R * 0.02));
-        var isLead = (li === 1 || low);
         if (npTier && isLead) {
           var hrLead = Math.max(tailR + 10, hbR - cs * 0.9);
-          dragonHead(ctx, Math.cos(he) * hrLead, Math.sin(he) * hrLead, he, clamp(cs * 1.9, 64, 108), life, low,
+          dragonHead(ctx, Math.cos(he) * hrLead, Math.sin(he) * hrLead, he, clamp(cs * 1.9, 64, 108) * (npPhase === 2 ? 0.88 : 1), life, low,
             (id ^ (0x2f11 + li * 113)) & 0x7fffffff, DRAGON_FIRE, 0.55);
         } else {
-          flameCrest(ctx, hx, hy, he, cs, life * (li === 1 || low ? 1 : 0.92), low, (id ^ (0x2f11 + li * 113)) & 0x7fffffff, true);
+          /* side-lane crests fade/grow in with the fan (NP); skill fans keep their original pop-free path */
+          var cgF = npTier ? smooth(0.02, 0.22, u) : 1;
+          if (cgF > 0.004) flameCrest(ctx, hx, hy, he, cs * (0.50 + 0.50 * cgF), life * (isLead ? 1 : 0.92) * cgF, low, (id ^ (0x2f11 + li * 113)) & 0x7fffffff, true);
         }
         if (isLead) star4(ctx, Math.cos(he) * Math.min(R * 0.94, hbR + cs * 0.72), Math.sin(he) * Math.min(R * 0.94, hbR + cs * 0.72), clamp(cs * 0.16, 5, 9), life * 0.94);
         /* lead speck inside radius */
@@ -1006,17 +1082,23 @@
         }
       }
 
-      /* NP breath extras: serpent-of-flame spine in the throat + nameplate continuation (after the line's 0.24s window) */
+      /* NP breath extras: growing serpent-of-flame spine in the throat, ember ring layer, nameplate continuation */
       if (npTier) {
-        npFanSpine(ctx, ang, half, R, phase, life, low, (id ^ 0x4b17) & 0x7fffffff);
+        var spineGrow = easeOut(clamp(u / 0.32, 0, 1));
+        npFanSpine(ctx, ang, half, R, phase, life, low, (id ^ 0x4b17) & 0x7fffffff, spineGrow);
+        if (!low) {
+          ellipseArc(ctx, 0, 0, R * 0.32, R * 0.19, -0.4 + u * 1.6, 0.6 + u * 1.6, COL.deep, 0.78 * life, 4);
+          ellipseArc(ctx, 0, 0, R * 0.30, R * 0.175, -0.2 + u * 1.6, 0.45 + u * 1.6, COL.rim, 0.80 * life, 2);
+          ellipseArc(ctx, 0, 0, R * 0.24, R * 0.14, 2.5 - u * 1.2, 3.5 - u * 1.2, COL.tone, 0.72 * life, 2);
+        }
         if (elapsed >= 0.24) {
           var pa = smooth(0.04, 0.16, elapsed) * (1 - smooth(0.94, 1.30, elapsed));
           if (pa > 0.004) drawNpPlate(ctx, NP_SPEC, pa, low);
         }
       }
 
-      /* 2–3 short claw-like wind strokes along the cone, not filling it */
-      if (!low) {
+      /* 2–3 short claw-like wind strokes along the cone, not filling it (first fan only in the NP chain) */
+      if (!low && !(npTier && npPhase > 0)) {
         var wn = big ? 3 : 2;
         for (var wi = 0; wi < wn; wi++) {
           var wa = ang + (wi % 2 ? 1 : -1) * half * (0.50 + 0.28 * hs(id, 60 + wi)) + (hs(id, 63 + wi) - 0.5) * 0.20;
@@ -1026,17 +1108,24 @@
         }
       }
 
-      /* NP breath: bell hangs from the leanest lane, at 0.6R on the opposite flank */
-      if (big) {
+      /* NP breath: bell hangs from the leanest lane, at 0.6R on the opposite flank (full fan + mid pulse) */
+      if (big && !(npTier && npPhase === 2)) {
         var ba = ang - half * 0.30;
         var br = R * 0.62;
         var bs = npTier ? 0.86 : clamp(R / 420, 0.36, 0.62);
         pxLine(ctx, Math.cos(ba) * br, Math.sin(ba) * br, Math.cos(ba) * br, Math.sin(ba) * br - 24 * bs, COL.gold, life * 0.78, 2);
         bellGlyph(ctx, Math.cos(ba) * br, Math.sin(ba) * br - 30 * bs, bs, life * 0.92, low, !low);
+        /* two thin sound arcs above the bell (normal only) */
+        if (!low) {
+          for (var be = 0; be < 2; be++) {
+            var ber = 12 + be * 8 + 3 * Math.sin(phase + be);
+            ellipseArc(ctx, Math.cos(ba) * br, Math.sin(ba) * br - 30 * bs, ber, ber * 0.55, -PI * 0.88, -PI * 0.12, be ? COL.gold : COL.rim, life * (0.52 - 0.15 * be), 2);
+          }
+        }
       }
 
       /* embers rising (world-up, local unrotated) */
-      var em = low ? 2 : (big ? (npTier ? 22 : 16) : 9);
+      var em = low ? 2 : (big ? (npTier ? (npPhase === 0 ? 22 : (npPhase === 1 ? 12 : 8)) : 16) : 9);
       for (var ei = 0; ei < em; ei++) {
         var ea = ang + (hs(id, 80 + ei) - 0.5) * arc * 0.86;
         var er = R * (0.22 + 0.68 * hs(id, 90 + ei));

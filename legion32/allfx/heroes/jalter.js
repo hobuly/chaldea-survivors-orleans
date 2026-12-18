@@ -797,33 +797,51 @@
     ctx.restore();
   }
 
-  /* Bounded screen-centre release flash (canvas space): no full-screen wash, low tier keeps ~half. */
+  /* Bounded screen-centre release flash (canvas space): tapered 2px lens bars + small hot core.
+   * No solid block; low tier keeps the same silhouette at ~60% intensity. */
   function centerFlash(ctx, alpha, k, low, spec) {
     if (alpha <= 0.004) return;
     var cw = (ctx.canvas && +ctx.canvas.width) || 1024, ch = (ctx.canvas && +ctx.canvas.height) || 576;
     var cx = cw * 0.5, cy = ch * 0.5;
+    k = clamp(k == null ? 0.6 : k, 0, 1);
+    var A = clamp(alpha, 0, 1) * (low ? 0.62 : 1);
     ctx.save();
     if (ctx.setTransform) ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.globalCompositeOperation = 'lighter';
-    /* horizontal lens band (bounded, <= 86% width) */
-    var sw = Math.min(cw * 0.86, cw * (0.46 + 0.36 * k)), sh = Math.max(4, Math.round((low ? 6 : 10) * (1 - 0.35 * k) / 2) * 2);
-    ctx.fillStyle = spec.gold || '#fff';
-    ctx.globalAlpha = clamp(alpha * (low ? 0.22 : 0.50), 0, 1);
-    ctx.fillRect(snap(cx - sw * 0.5), snap(cy - sh * 0.5), Math.round(sw / 2) * 2, sh);
-    /* vertical counter-band (short, <= 34% height) */
-    var vh = Math.min(ch * 0.34, ch * (0.16 + 0.14 * k)), vw = Math.max(4, Math.round((low ? 6 : 8) / 2) * 2);
-    ctx.fillStyle = spec.pale || '#fff';
-    ctx.globalAlpha = clamp(alpha * (low ? 0.18 : 0.40), 0, 1);
-    ctx.fillRect(snap(cx - vw * 0.5), snap(cy - vh * 0.5), vw, Math.round(vh / 2) * 2);
-    /* bright core: nested pixel cells, not a full-screen wash */
-    var W = Math.min(cw * (0.20 + 0.16 * k), cw * 0.40), H = Math.min(ch * (0.10 + 0.10 * k), ch * 0.22);
+    var g = spec.gold || '#fff', p = spec.pale || '#fff';
+    function bar(w, h, col, a) {
+      w = Math.round(w / 2) * 2; h = Math.max(2, Math.round(h / 2) * 2);
+      if (w <= 0 || a <= 0.004) return;
+      ctx.fillStyle = col; ctx.globalAlpha = clamp(a, 0, 1);
+      ctx.fillRect(snap(cx - w * 0.5), snap(cy - h * 0.5), w, h);
+    }
+    /* horizontal lens: three centred bars, longest <= 84% width */
+    var bw = Math.min(cw * 0.84, cw * (0.30 + 0.50 * k));
+    bar(bw, 4, g, A * 0.30);
+    bar(bw * 0.56, 6, p, A * 0.38);
+    bar(bw * 0.24, 8, '#ffffff', A * 0.48);
+    /* vertical counter band: short, <= 30% height */
+    var bh = Math.min(ch * 0.30, ch * (0.10 + 0.18 * k));
+    bar(4, bh, p, A * 0.26);
+    bar(6, bh * 0.46, '#ffffff', A * 0.36);
+    /* hot core: nested small cells, not a white slab */
+    var W = (low ? 30 : 48) + 20 * k, H = (low ? 18 : 26) + 14 * k;
     ctx.fillStyle = '#ffffff';
-    ctx.globalAlpha = clamp(alpha * (low ? 0.26 : 0.56), 0, 1);
+    ctx.globalAlpha = clamp(A * 0.46, 0, 1);
     ctx.fillRect(snap(cx - W * 0.5), snap(cy - H * 0.5), Math.round(W / 2) * 2, Math.round(H / 2) * 2);
-    ctx.fillStyle = '#ffffff';
-    ctx.globalAlpha = clamp(alpha * (low ? 0.18 : 0.36), 0, 1);
-    var W2 = W * 0.52, H2 = H * 0.56;
-    ctx.fillRect(snap(cx - W2 * 0.5), snap(cy - H2 * 0.5), Math.round(W2 / 2) * 2, Math.round(H2 / 2) * 2);
+    ctx.globalAlpha = clamp(A * 0.62, 0, 1);
+    ctx.fillRect(snap(cx - W * 0.28), snap(cy - H * 0.28), Math.round(W * 0.56 / 2) * 2, Math.round(H * 0.56 / 2) * 2);
+    /* thin diagonal streaks (normal only) */
+    if (!low) {
+      var dx = cw * (0.045 + 0.030 * k), dy = ch * 0.030;
+      var n = Math.max(3, Math.ceil(Math.max(dx, dy) / 2));
+      ctx.fillStyle = p; ctx.globalAlpha = clamp(A * 0.24, 0, 1);
+      for (var s = 1; s <= n; s++) {
+        var q = s / n;
+        ctx.fillRect(snap(cx + dx * q), snap(cy + dy * q), 2, 2);
+        ctx.fillRect(snap(cx - dx * q), snap(cy - dy * q), 2, 2);
+      }
+    }
     ctx.restore();
   }
 
@@ -843,6 +861,7 @@
     pxLine(ctx, sx, sy, tipX, tipY, COL.ink, alpha * 0.97, 4);
     pxLine(ctx, sx - 1, sy, tipX - 1, tipY, COL.deep, alpha * 0.95, 2);
     pxLine(ctx, sx - 2, sy, tipX - 2, tipY, COL.rose, alpha * 0.62, 2);
+    pxCell(ctx, sx - 3, sy - hf * 0.5, 2, 8, COL.violetPale, alpha * 0.48);
     pxCell(ctx, tipX, tipY - 4, 4, 6, COL.rose, alpha * 0.97);
     pxCell(ctx, tipX, tipY - 8, 2, 4, COL.pale, alpha * 0.92);
     pxCell(ctx, sx, sy, 8, 2, COL.rose, alpha * 0.85);
@@ -863,6 +882,8 @@
     pxLine(ctx, -2, by, -2, topY, COL.deep, alpha * 0.95, 2);
     pxLine(ctx, -3, by, -3, topY, COL.rose, alpha * 0.72, 2);
     pxLine(ctx, 3, by, 3, topY, COL.violetDeep, alpha * 0.60, 2);
+    pxCell(ctx, 4, topY + 22, 2, 12, COL.violetPale, alpha * 0.58);
+    pxCell(ctx, 4, topY + 52, 2, 8, COL.pale, alpha * 0.54);
     pxCell(ctx, 0, topY - 8, 6, 10, COL.rose, alpha * 0.97);
     pxCell(ctx, 0, topY - 15, 4, 6, COL.pale, alpha * 0.94);
     pxCell(ctx, 0, topY - 19, 2, 4, COL.hot, alpha * 0.96);
@@ -882,6 +903,13 @@
           else if (qq > 0.88) col = COL.violetDeep;
           else col = hs(7500 + c4, r4) > 0.92 ? COL.deep : COL.flag;
           pxCell(ctx, c4 * 4 + wob, topY + 8 + r4 * 4 + Math.sin(qq * 4 + wave) * 1.5, 4, 4, col, alpha * 0.96);
+        }
+      }
+      /* 2px white-hot thread along the flag's top edge, moving with the wave (normal only) */
+      if (!low) {
+        for (var e4 = 0; e4 < 6; e4++) {
+          var eq = 0.16 + 0.12 * e4, ew = Math.sin(eq * 5.2 + wave) * (1.5 + 5.0 * eq);
+          pxCell(ctx, 4 + eq * fl + ew, topY + 8 + Math.sin(eq * 4 + wave) * 1.5, 8, 2, e4 % 2 ? COL.pale : COL.hot, alpha * 0.78);
         }
       }
       var ra = alpha * smooth(0, 0.55, unfurl);
@@ -917,6 +945,22 @@
     strokeFn(ctx, function (t) { return Math.sin(t * PI * 1.25 + phase * 0.35 + 0.5) * w * 0.08 * t; },
       function (t) { return 4 - h * 0.80 * t; }, 0.16, 0.84,
       function (t) { return 2 + (low ? 2 : 4) * Math.sin(t * PI); }, COL.hot, alpha * 0.90, brokenFn(seed + 9, 4, 0.08));
+    /* thin outer side tongues: reads as a torn flame edge instead of a solid column (normal only) */
+    if (!low) {
+      strokeFn(ctx, function (t) { return w * 0.40 + Math.sin(t * PI * 1.45 + phase * 0.4) * w * 0.10 * t; },
+        function (t) { return 4 - h * 0.66 * t; }, 0.06, 0.72,
+        function (t) { return 2 + 3 * Math.sin(t * PI); }, COL.rose, alpha * 0.78, brokenFn(seed + 12, 3, 0.06));
+      strokeFn(ctx, function (t) { return -w * 0.38 + Math.cos(t * PI * 1.35 + phase * 0.5) * w * 0.10 * t; },
+        function (t) { return 4 - h * 0.58 * t; }, 0.06, 0.68,
+        function (t) { return 2 + 3 * Math.sin(t * PI); }, COL.violetDeep, alpha * 0.72, brokenFn(seed + 13, 3, 0.06));
+    }
+    /* leading sparks at the flame tip, drifting with the phase (one cell in low) */
+    var tipY = 4 - h * 0.94;
+    pxCell(ctx, Math.sin(phase * 1.3) * 8, tipY - 6, 4, 4, COL.hot, alpha * (0.62 + 0.26 * Math.sin(phase * 2.1)));
+    if (!low) {
+      pxCell(ctx, Math.cos(phase * 1.1) * 12 + 4, tipY - 14, 2, 4, COL.rose, alpha * 0.70);
+      pxCell(ctx, -Math.sin(phase * 0.9) * 14 - 3, tipY - 20, 2, 2, COL.violetPale, alpha * 0.74);
+    }
     pixelDisc(ctx, 0, 4, low ? 8 : 14, COL.deep, alpha * 0.90, seed + 11);
     pxCell(ctx, 0, 2, 10, 4, COL.rose, alpha * 0.85);
   }
@@ -978,10 +1022,15 @@
     u = clamp(+u, 0, 1);
     var x = +fx.x, y = +fx.y, R = +fx.radius; if (!(R > 80)) R = 198;
     var id = actionOf(fx);
-    var endFade = endFadeOf(u);
+    var dur = lifeOf(fx);
+    var hitT = (+fx.hit) - (+fx.start);   /* charge completes at the hit time; release starts on the same frame */
+    if (!(hitT > 0.02) || hitT > dur) hitT = dur;
+    var tSec = u * dur;
+    var e = clamp(tSec / hitT, 0, 1);
+    var post = clamp((tSec - hitT) / Math.max(0.05, dur - hitT), 0, 1);
+    var endFade = endFadeOf(u) * (1 - smooth(0.0, 0.38, post));   /* residue fades under the release flash */
     if (endFade <= 0.002) return;
     var life = endFade;
-    var e = u;
     var phase = TAU * 1.4 * e + hs(id, 2) * TAU;
     var core = smooth(0.0, 0.85, e);
 
@@ -995,6 +1044,14 @@
       sealArc(ctx, R * 0.80, R * 0.55, 2.86 + e * 0.5, 4.25 + e * 0.5, COL.violetDeep, 0.90 * sealA, 4, brokenFn(id + 62, 3, 0.08));
       sealArc(ctx, R * 0.72, R * 0.50, -0.90 + e * 0.7, 0.42 + e * 0.7, COL.rose, 0.86 * sealA, 2, null);
       sealArc(ctx, R * 0.58, R * 0.40, 3.40 - e * 0.6, 3.95 - e * 0.6, COL.violet, 0.80 * sealA, 2, null);
+      /* 2px outer rim highlight + rotating rune ticks (normal keeps the full ring of ticks) */
+      sealArc(ctx, R * 0.89, R * 0.63, -0.48 + e * 0.9, 0.34 + e * 0.9, COL.pale, 0.62 * sealA, 2, brokenFn(id + 63, 4, 0.05));
+      sealArc(ctx, R * 0.53, R * 0.36, 0.90 - e * 0.8, 1.74 - e * 0.8, COL.violetPale, 0.62 * sealA, 2, null);
+      var rnN = low ? 2 : 7;
+      for (var rn = 0; rn < rnN; rn++) {
+        var rnA = 0.62 + (rn + 0.5) / rnN * 0.36 + e * 0.14, rnR = R * (rn % 2 ? 0.66 : 0.50);
+        pxCell(ctx, Math.cos(rnA) * rnR * 1.30, Math.sin(rnA) * rnR * 1.30 * 0.70, 2, 4, rn % 2 ? COL.pale : COL.violetPale, 0.78 * sealA);
+      }
       for (var si = 0; si < NP_STAKE.length; si++) {
         var sk = NP_STAKE[si], lit = smooth(0.04 + si * 0.07, 0.22 + si * 0.07, e);
         pxCell(ctx, sk.x, sk.y, 8, 4, COL.deep, 0.90 * sealA * lit);
@@ -1036,7 +1093,7 @@
       pixelDisc(ctx, 0, 4, 8 + 11 * core, COL.rose, life * 0.92, id + 3);
       pixelDisc(ctx, 0, 4, 4 + 7 * core, COL.pale, life * 0.95, id + 6);
       darkGlint(ctx, 0, 4, 10 + 16 * core, life * 0.96, id + 9);
-      var pre = smooth(0.80, 1.0, e);
+      var pre = smooth(0.80, 1.0, e) * life;
       if (pre > 0.004) {
         pxCell(ctx, 0, 4, 10 + 18 * pre, 10 + 18 * pre, COL.hot, pre * 0.96);
         star4(ctx, 0, 4, 16 + 26 * pre, pre * 0.94, COL.hot, COL.violetPale);
@@ -1062,14 +1119,15 @@
     var dur = lifeOf(fx), id = actionOf(fx);
     var endFade = endFadeOf(u);
     if (endFade <= 0.002) return;
-    var life = (1 - 0.40 * smooth(0.55, 1, u)) * endFade;
+    /* fades out over u 0.45-0.98 so the brand afterglow takes over without a brightness step */
+    var life = (1 - 0.85 * smooth(0.45, 0.98, u)) * (0.62 + 0.38 * smooth(0.0, 0.08, u)) * endFade;
     if (life <= 0.004) return;
     var grow = easeOut(clamp(u / 0.34, 0, 1));
     var wave = TAU * (0.55 + 1.1 * u) + hs(id, 7) * TAU;
 
-    /* bounded screen-centre flash for the release instant */
-    var fl = 1 - smooth(0.02, 0.58, u);
-    if (fl > 0.004) centerFlash(ctx, fl, grow, low, NP_SPEC);
+    /* bounded screen-centre flash: peaks on the first frame, gone inside ~0.24s */
+    var fl = 1 - smooth(0.02, 0.26, u);
+    if (fl > 0.004) centerFlash(ctx, fl * (0.84 + 0.16 * grow), grow, low, NP_SPEC);
 
     ctx.save();
     try {
@@ -1085,25 +1143,36 @@
         sealArc(ctx, rx, ry, ra0, ra0 + rspan, COL.deep, 0.90 * shA, ri ? 6 : 8, rb);
         sealArc(ctx, rx, ry, ra0 + 0.10, ra0 + rspan * 0.55, ri ? COL.violet : COL.rose, 0.90 * shA, 2, null);
       }
+      /* 2px rim highlight on the shock front + leading sparks riding it (normal only) */
+      sealArc(ctx, sr * 0.985, sr * 0.70 * 0.985, 2.62 - u * 0.5, 3.86 - u * 0.5, COL.pale, 0.72 * shA, 2, brokenFn(id + 93, 3, 0.06));
+      if (!low) {
+        for (var sp = 0; sp < 5; sp++) {
+          var spa = 0.42 + sp * 1.18 + u * 0.6, spr = sr * (0.98 + 0.05 * hs(id, 610 + sp));
+          pxCell(ctx, Math.cos(spa) * spr, Math.sin(spa) * spr * 0.70, sp % 2 ? 4 : 2, 2, sp % 2 ? COL.pale : COL.hot, 0.84 * shA);
+        }
+      }
       groundCracks(ctx, NP_CRACK_R, life * (0.6 + 0.4 * grow), low, id + 5, 0.35 + 0.65 * grow);
 
       /* 8 flag stakes erupt at their fixed ring coords (afterglow keeps the same coords) */
       for (var k = 0; k < NP_STAKE.length; k++) {
         var st = NP_STAKE[k], d = 0.04 + 0.03 * (k % 4);
         var rk = easeOut(clamp((u - d) / 0.30, 0, 1));
-        stakeDraw(ctx, st, st.h * rk, life * smooth(0.0, 0.12, u), low, 0.55 + 0.45 * smooth(0.02, 0.32, u), wave + k);
-        if (rk > 0.02 && !low && k % 2 === 0) {
+        /* height starts at the charge-held 86% and pushes to 100%: no vanish-and-repop at the handoff */
+        stakeDraw(ctx, st, st.h * (0.86 + 0.14 * rk), life * (0.62 + 0.38 * smooth(0.0, 0.14, u)), low, 0.55 + 0.45 * smooth(0.02, 0.32, u), wave + k);
+        if (!low && rk > 0.02 && k % 2 === 0) {
           darkCrest(ctx, st.x, st.y - 2, -PI * 0.5 + 0.3 * (k % 2 ? 1 : -1), 20 + 8 * rk, life * 0.80, low, id + 320 + k, true);
+          pxCell(ctx, st.x + 6 - 12 * (k % 2), st.y - st.h * 0.80 - 6 * rk, 2, 4, COL.pale, life * 0.72 * rk);
         }
       }
 
       /* main shape: towering black-crimson-violet flame pillar, then the great black banner unfurls in front */
-      flamePillar(ctx, life, low, id + 400, NP_PILLAR_H * grow, NP_PILLAR_W, wave * 0.8 + 0.7);
-      var bg = easeOut(clamp(u / 0.30, 0, 1));
-      greatBanner(ctx, bg, life * smooth(0.0, 0.12, u), low, smooth(0.10, 0.44, u), wave, 8);
+      /* starts from the charge silhouette (86%) and surges to full, so no hole at the swap */
+      flamePillar(ctx, life, low, id + 400, NP_PILLAR_H * (0.86 + 0.14 * grow), NP_PILLAR_W * (0.88 + 0.12 * grow), wave * 0.8 + 0.7);
+      var bg = 0.86 + 0.14 * easeOut(clamp(u / 0.30, 0, 1));
+      greatBanner(ctx, bg, life * (0.64 + 0.36 * smooth(0.0, 0.14, u)), low, 0.42 + 0.58 * smooth(0.0, 0.40, u), wave, 8);
 
       /* centre white-hot burst */
-      var burst = 1 - smooth(0.06, 0.62, u);
+      var burst = (1 - smooth(0.10, 0.62, u)) * smooth(-0.04, 0.05, u);
       if (burst > 0.004) {
         pixelDisc(ctx, 4, -8, clamp(R * 0.20 * burst, 4, 42), COL.pale, 0.90 * burst, id + 11);
         pixelDisc(ctx, 4, -8, clamp(R * 0.11 * burst, 3, 24), COL.hot, 0.96 * burst, id + 12);
@@ -1129,7 +1198,7 @@
     var e = u * dur;                       /* seconds since the release frame began */
     var endFade = endFadeOf(u);
     if (endFade <= 0.002) return;
-    var life = (0.55 + 0.45 * smooth(0.0, 0.06, e)) * endFade;
+    var life = (0.45 + 0.55 * smooth(0.0, 0.22, e)) * endFade;
     if (life <= 0.004) return;
     var wave = TAU * (e * 0.62) + hs(id, 7) * TAU;
 
@@ -1143,6 +1212,15 @@
       sealArc(ctx, R * 0.96, R * 0.62, 2.70, 3.95, COL.violetDeep, 0.85 * burnA, 4, brokenFn(id + 52, 2, 0.09));
       sealArc(ctx, R * 0.84, R * 0.54, -0.86, 0.52, COL.rose, 0.80 * burnA, 2, null);
       sealArc(ctx, R * 0.66, R * 0.44, 3.30, 3.96, COL.ember, 0.70 * burnA, 2, null);
+      /* 2px white edge + slow leading embers riding the burn ring (normal only) */
+      sealArc(ctx, R * 1.035, R * 0.668, 0.30 + e * 0.06, 1.80 + e * 0.06, COL.pale, 0.50 * burnA, 2, brokenFn(id + 53, 4, 0.06));
+      if (!low) {
+        for (var br = 0; br < 5; br++) {
+          var ba = 0.2 + br * 1.22 + Math.sin(e * 0.7 + br) * 0.08;
+          pxCell(ctx, Math.cos(ba) * R * 1.03, Math.sin(ba) * R * 0.66 - 4 - 8 * frac(e * 0.6 + br * 0.2),
+            2, 4, br % 2 ? COL.violetPale : COL.ember, burnA * 0.78);
+        }
+      }
       groundCracks(ctx, NP_CRACK_R * 0.92, burnA * 0.92, low, id + 9, 1);
 
       /* stakes: stand through the strong afterglow, then char and sink */
@@ -1158,14 +1236,17 @@
         }
       }
 
-      /* residual flame pillar decays fast, then only violet smoke curls */
-      var pf = 1 - smooth(0.30, 1.35, e);
+      /* residual flame pillar holds through the release, then decays; violet smoke curls cross-fade in
+       * while the pillar is still at ~20% and fade out over e 2.15-3.0 (no smoke pop). */
+      var pf = 1 - smooth(0.86, 1.70, e);
       if (pf > 0.01) {
         flamePillar(ctx, life * pf, low, id + 400, NP_PILLAR_H * (0.35 + 0.65 * pf), NP_PILLAR_W * (0.6 + 0.4 * pf), wave);
-      } else if (e < 2.6) {
+      }
+      if (e > 1.45 && e < 3.0) {
+        var smIn = smooth(1.45, 1.95, e), smOut = 1 - smooth(2.15, 3.0, e);
         for (var sm = 0; sm < (low ? 1 : 3); sm++) {
           var smx = (sm - 1) * R * 0.30 + Math.sin(e * 1.7 + sm) * 6;
-          var smA = life * (0.55 - 0.14 * sm) * (1 - smooth(1.6, 2.6, e));
+          var smA = life * (0.55 - 0.14 * sm) * smIn * smOut;
           var sl = R * 0.50 + 40 * hs(id, 500 + sm);
           strokeFn(ctx, (function (xc, idx) { return function (qq) { return xc + Math.sin(qq * PI * 1.6 + e * 1.2 + idx) * 9; }; })(smx, sm),
             function (qq) { return 4 - sl * qq; }, 0, 1,
@@ -1198,8 +1279,11 @@
 
   /* ---- 6. NP curse burst: charge when hit===end (telegraph), release when hit===start (the hit frame). ---- */
   function curseBurstNp(ctx, fx, u, low, state, env) {
-    var hit = +fx.hit, start = +fx.start, end = +fx.end;
-    var charge = isFinite(hit) && Math.abs(hit - end) < 0.002 && (hit - start) > 0.02;
+    var hit = +fx.hit, start = +fx.start, end = +fx.end, span = end - start;
+    /* heroes.js keeps NP fx alive >= 0.9s, so the charge fx arrives with hit=start+0.28, end=start+0.9.
+     * Charge is the one whose hit sits inside its own lifetime; release fx have hit === start. */
+    var charge = isFinite(hit) && (hit - start) > 0.02 &&
+      (Math.abs(hit - end) < 0.002 || (hit - start) < span * 0.8);
     if (charge) return npCharge(ctx, fx, u, low, state, env);
     return npRelease(ctx, fx, u, low, state, env);
   }

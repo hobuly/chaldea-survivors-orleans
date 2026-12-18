@@ -549,7 +549,7 @@
   /* ======================================================================
    * medusa.pegasus.line — 骑英之缰绳 / 天马显现 (width 83/100, 2.3s/4.2s)
    * ==================================================================== */
-  function drawPegasus(ctx, u, low, a, aid, S) {
+  function drawPegasus(ctx, u, low, a, aid, S, np) {
     ctx.save();
     ctx.scale(S, S);
     var i, j, t, pts;
@@ -647,6 +647,23 @@
       scale(ctx, -8, -34, 4, -0.5, a * 0.9, false, true);
       scale(ctx, -16, -39, 4, -0.5, a * 0.9, false, false);
       crystal(ctx, -27, -38, 9, 4, -0.8, COL.tone, a * 0.9, false);
+    }
+    /* NP polish: crisp 2px rim-light running the back, nose bridge, wing leading edge and foreleg */
+    if (np) {
+      strokePath(ctx, [-33, -25, -19, -33, -2, -35, 15, -31, 27, -22], 2, COL.rim, a * 0.86);
+      strokePath(ctx, [46, -56, 55, -50, 59, -42], 2, COL.white, a * 0.9);
+      strokePath(ctx, [2, -29, -14, -55, -32, -82], 2, COL.white, a * 0.8);
+      strokePath(ctx, [29, -4, 41, 7, 49, 19], 2, COL.white, a * 0.68);
+      linePx(ctx, 20, -22, 34, -28, COL.core, a * 0.82, 2);
+      linePx(ctx, 12, -22, 24, -25, COL.white, a * 0.7, 2);
+      /* leading bridle motes: 2px heads, short tapered tails ahead of the bit */
+      for (var li = 0; li < (low ? 2 : 4); li++) {
+        var lk = frac(u * 1.6 + hash(li, aid + 131));
+        var lx = 61 + lk * (16 + 6 * hash(li, aid + 133));
+        var ly = -35 + (hash(li, aid + 137) - 0.5) * 14 - lk * 3;
+        linePx(ctx, lx - 8, ly + 1, lx, ly, li % 2 ? COL.goldHi : COL.white, a * (1 - lk * 0.7) * 0.85, 2);
+        px(ctx, lx, ly, 2, 2, li % 2 ? COL.white : COL.core, a * (1 - lk * 0.6));
+      }
     }
     /* mane: 5 S ribbons + gold tips */
     for (i = 0; i < (low ? 3 : 5); i++) {
@@ -837,25 +854,58 @@
       if (!low) link(ctx, Math.cos(r0 + 3.92) * sr * 1.02, Math.sin(r0 + 3.92) * sr * 1.02, r0 + 3.92, clamp(sr * 0.12, 4, 7), sigA * 0.88, low, false);
       star4(ctx, 0, 0, 8 + 7 * chg, COL.rim, sigA * 0.86, 0.2, low);
     }
+    /* 1b) NP polish: 2px rim arc + converging motes with fine tails pull the lock inward */
+    if (sigA > 0.01) {
+      var rimR = 54 * S * (0.82 + 0.18 * easeOut(clamp(u / 0.28, 0, 1), 2));
+      arcStroke(ctx, 0, 0, rimR, r0 + 0.14, r0 + 1.36, 2, COL.rim, sigA * 0.72);
+      if (!low) arcStroke(ctx, 0, 0, rimR, r0 + PI + 0.1, r0 + PI + 1.2, 2, COL.core, sigA * 0.52);
+      for (q = 0; q < (low ? 2 : 6); q++) {
+        k = frac(u * 1.35 + hash(q, aid + 141));
+        aa = r0 + q * TAU / (low ? 2 : 6) + 0.2 * Math.sin(u * 9 + q);
+        rad = rimR * (1.78 - 0.90 * k);
+        strokePath(ctx, [Math.cos(aa) * rad * 1.14, Math.sin(aa) * rad * 1.14, Math.cos(aa) * rad, Math.sin(aa) * rad], 2, q % 2 ? COL.pegTone : COL.rim, sigA * Math.sin(PI * clamp(k, 0.05, 0.95)) * 0.8);
+        px(ctx, Math.cos(aa) * rad - 1, Math.sin(aa) * rad - 1, 2, 2, q % 3 === 0 ? COL.white : COL.goldHi, sigA * Math.sin(PI * clamp(k, 0.05, 0.95)));
+      }
+    }
 
     /* 2) wind tunnel: long S ribbons behind the mount, 1 lane low / 3 normal */
     var routeX0 = Math.max(0, hx - Math.min(L * 0.82, 300 * S + 60));
     var routeX1 = Math.max(routeX0 + 8, hx - 18 * S);
+    var routeSpan = routeX1 - routeX0;
     var ampBase = hw * (low ? 0.46 : 0.58);
     nS = low ? 10 : 14;
     for (q = 0; q < (low ? 1 : 3); q++) {
       off = q === 0 ? -hw * 0.66 : (q === 1 ? hw * 0.66 : 0);
       amp = ampBase * (q === 2 ? 0.42 : 0.68);
       var phase = u * 15 + aid * 0.31 + q * 1.55;
+      var laneT0 = q === 2 ? 0.06 : 0.10;
       pts = [];
       for (i = 0; i <= nS; i++) {
-        t = i / nS; x = routeX0 + (routeX1 - routeX0) * t;
+        t = laneT0 + (1 - laneT0) * i / nS; x = routeX0 + routeSpan * t;
         y = off * (0.35 + 0.65 * t) + Math.sin(t * 6.2 - phase) * amp * (0.22 + 0.78 * t);
         pts.push(x, y);
       }
       strokePath(ctx, pts, q === 2 ? 10 : 8, COL.deep2, life * 0.62);
       strokePath(ctx, pts, q === 2 ? 3.4 : 3, q === 2 ? COL.pegTone : (q === 0 ? COL.tone : COL.peg), life * (q === 2 ? 0.96 : 0.85));
-      if (q === 2 && !low) strokePath(ctx, pts.slice(Math.max(0, pts.length - 12)), 2, COL.white, life);
+      /* NP polish: 2px rim-light riding the upper edge of every wind lane */
+      var hi = [];
+      for (i = 0; i < pts.length; i += 4) hi.push(pts[i], pts[i + 1] - (q === 2 ? 2.6 : 2.2));
+      strokePath(ctx, hi, 2, q === 2 ? COL.white : COL.rim, life * (q === 2 ? 0.72 : 0.55));
+      /* NP polish: 2px tail filament feeding the full ribbon from its origin (tapered tail) */
+      var tail = [];
+      for (i = 0; i <= 4; i++) {
+        t = laneT0 * i / 4; x = routeX0 + routeSpan * t;
+        tail.push(x, off * (0.35 + 0.65 * t) + Math.sin(t * 6.2 - phase) * amp * (0.22 + 0.78 * t));
+      }
+      strokePath(ctx, tail, 2, q === 2 ? COL.white : (q === 0 ? COL.tone : COL.peg), life * 0.65);
+      /* NP polish: white-hot core, headward 58% of the centre lane (44% of the single low lane) */
+      var cpts = [], c0 = (q === 2 || low) ? 0.42 : 0.60;
+      for (i = 0; i <= 8; i++) {
+        t = c0 + (0.995 - c0) * i / 8; x = routeX0 + routeSpan * t;
+        cpts.push(x, off * (0.35 + 0.65 * t) + Math.sin(t * 6.2 - phase) * amp * (0.22 + 0.78 * t));
+      }
+      strokePath(ctx, cpts, 2, COL.white, life * (q === 2 ? 0.98 : 0.82));
+      if (q === 2 && !low) px(ctx, cpts[cpts.length - 2] - 4, cpts[cpts.length - 1] - 1, 6, 2, COL.core, life);
       if (!low) {
         px(ctx, pts[0] - 2, pts[1] - 3, 4, 2, q === 2 ? COL.white : COL.pegTone, life * 0.85);
         px(ctx, pts[pts.length - 4] - 1, pts[pts.length - 3] - 3, 3, 2, COL.goldHi, life);
@@ -902,6 +952,7 @@
       }
       if (!low) for (q = 0; q < 3; q++) { aa = 0.4 + q * TAU / 3; px(ctx, Math.cos(aa) * tr - 1, Math.sin(aa) * tr - 1, 2, 2, COL.rim, life * tk * 0.9); }
       star4(ctx, 0, 0, 7, COL.rim, life * tk * 0.85, 0.25, low);
+      for (q = 0; q < 2; q++) arcStroke(ctx, 0, 0, tr * 0.52, q * PI + 0.35 + u * 0.6, q * PI + 1.45 + u * 0.6, 2, COL.rim, life * tk * 0.62);
       ctx.restore();
     }
 
@@ -917,15 +968,36 @@
     /* 8) main form: the big side-on white-blue Pegasus with gold bridle */
     ctx.save();
     ctx.translate(snap(hx), snap(0));
-    drawPegasus(ctx, u, low, life * 1.04, aid, S);
+    drawPegasus(ctx, u, low, life * 1.04, aid, S, true);
     ctx.restore();
     if (!low) star4(ctx, hx + 56 * S, -40 * S, 8 + 4 * (1 - smooth(0, 0.2, u)), COL.white, life * 0.9, 0.1, low);
+    /* 8b) NP polish: leader motes racing ahead of the nose, 2px heads + tapered tails; 2px needle */
+    for (i = 0; i < (low ? 2 : 7); i++) {
+      k = frac(u * 1.55 + hash(i, aid + 151));
+      x = Math.min(L - 6, hx + (70 + k * (38 + 24 * hash(i, aid + 153))) * S);
+      y = -40 * S + (hash(i, aid + 155) - 0.5) * w * 0.62 - k * 6;
+      var ltail = (8 + 10 * hash(i, aid + 157)) * S;
+      strokePath(ctx, [x - ltail, y + 1, x, y], 2, i % 3 === 0 ? COL.white : (i % 2 ? COL.pegTone : COL.goldHi), life * Math.sin(PI * clamp(k, 0.06, 0.94)) * 0.9);
+      px(ctx, x - 1, y - 1, 2, 2, i % 3 === 0 ? COL.core : COL.white, life * Math.sin(PI * clamp(k, 0.06, 0.94)));
+    }
+    strokePath(ctx, [hx + 62 * S, -40 * S, Math.min(L - 4, hx + 118 * S), -40 * S], 2, COL.white, life * (0.34 + 0.3 * (1 - smooth(0, 0.3, u))));
 
-    /* 9) final residual wind mane, then end fade */
-    var ag = smooth(0.68, 0.84, u) * (1 - smooth(0.94, 1, u));
+    /* 9) afterglow: the wind tunnel sheds into 2px wake filaments anchored on its tail lanes
+     * (filaments grow out of the tail while the thick ribbons fade, so no new block pops in) */
+    var ag = smooth(0.56, 0.84, u) * (1 - smooth(0.94, 1, u));
     if (ag > 0.01) {
+      var peel = smooth(0.56, 0.94, u);
       for (q = 0; q < (low ? 1 : 3); q++) {
-        linePx(ctx, hx - 24 * S - q * 20, -18 * S, hx - 84 * S - q * 26, -42 * S + q * 32, q === 1 ? COL.white : COL.pegTone, life * ag * (0.75 - q * 0.12), 2);
+        var agOff = q === 0 ? -hw * 0.66 : (q === 1 ? hw * 0.66 : 0);
+        var agAmp = ampBase * (q === 2 ? 0.42 : 0.68);
+        var agPh = u * 15 + aid * 0.31 + q * 1.55;
+        var agT = 0.10 + 0.12 * q;
+        var agX = routeX0 + routeSpan * agT;
+        var agY = agOff * (0.35 + 0.65 * agT) + Math.sin(agT * 6.2 - agPh) * agAmp * (0.22 + 0.78 * agT);
+        var agLen = (46 + 26 * q) * peel;
+        var agY2 = agY - agLen * (0.34 + 0.24 * q) + Math.sin(u * 5.2 + q * 1.7 + aid * 0.2) * agLen * 0.18;
+        strokePath(ctx, [agX, agY, agX - agLen, agY2], 2, q === 1 ? COL.white : (q === 0 ? COL.pegTone : COL.rim), life * ag * (0.62 - q * 0.08));
+        px(ctx, agX - agLen - 1, agY2 - 1, 2, 2, q === 1 ? COL.core : COL.white, life * ag * 0.78);
       }
     }
     ctx.restore();
@@ -1052,6 +1124,16 @@
       arcStroke(ctx, 0, 0, R * 0.96, a0, a1, q % 2 ? 3 : 4, q % 2 ? COL.tone : COL.goldHi, la);
       if (!low) arcStroke(ctx, 0, 0, R * 0.96 - 3, a0 + 0.08, a1 - 0.10, 2, COL.white, la * 0.55);
     }
+    /* 2b) NP polish: echo ring peels off the lock sigil, expands with a 2px white rim and
+     * carries the eye from the release into the afterglow (alpha starts at 0 -> no pop) */
+    var echoK = smooth(0.26, 0.52, u) * (1 - smooth(0.88, 1, u));
+    if (echoK > 0.01) {
+      var echoR = R * (1.02 + 0.28 * smooth(0.26, 0.96, u));
+      for (q = 0; q < (low ? 2 : 4); q++) {
+        var ea0 = rot + q * TAU / (low ? 2 : 4) + 0.22, ea1 = rot + (q + 1) * TAU / (low ? 2 : 4) - 0.22;
+        arcStroke(ctx, 0, 0, echoR, ea0, ea1, 2, q % 2 ? COL.rim : COL.goldHi, life * echoK * 0.78);
+      }
+    }
     for (q = 0; q < (low ? 2 : 3); q++) {
       a0 = rot * -0.7 + q * TAU / (low ? 2 : 3) + 0.28; a1 = a0 + TAU / (low ? 2 : 3) - 0.62;
       arcStroke(ctx, 0, 0, R * 0.68, a0, a1, 5, COL.deep2, la * 0.66);
@@ -1067,6 +1149,9 @@
     /* 3) wind crescents */
     crescentArc(ctx, R * 0.86, rot + 1.25, rot - 1.25, 6, COL.peg, COL.pegTone, life * 0.9, low);
     if (!low) crescentArc(ctx, R * 0.62, rot + 2.7, rot + 0.9, 4, COL.tone, COL.rim, life * 0.65, true);
+    /* 2px white edge light on the crescent head + 2px inner lock arc */
+    arcStroke(ctx, 0, 0, R * 0.86 + 2, rot - 0.58, rot + 0.58, 2, COL.white, life * 0.62);
+    arcStroke(ctx, 0, 0, R * 0.50, rot + 0.4 + u * 0.5, rot + 2.2 + u * 0.5, 2, COL.rim, life * 0.55);
 
     /* 4) signature giant white-blue wing fan + small counter fan */
     for (i = 0; i < (low ? 3 : 7); i++) {
@@ -1080,6 +1165,13 @@
       feather(ctx, R * 0.02, R * 0.04, R * (0.56 - i * 0.05), Math.max(7, R * 0.09),
         ang2, 0.16, COL.pegLo, COL.peg, COL.pegTone, life * 0.74, low, aid + i * 4 + 17);
     }
+    /* 4b) NP polish: 2px white leading edge on the two lead feathers of the fan */
+    for (i = 0; i < (low ? 1 : 2); i++) {
+      var weAng = rot - 2.52 + i * 0.23;
+      linePx(ctx, -R * 0.04 + Math.cos(weAng) * R * 0.22, R * 0.06 + Math.sin(weAng) * R * 0.22,
+        -R * 0.04 + Math.cos(weAng) * R * (0.84 - i * 0.045), R * 0.06 + Math.sin(weAng) * R * (0.84 - i * 0.045),
+        COL.white, life * (i === 0 ? 0.8 : 0.55), 2);
+    }
 
     /* 5) petrified crystal shards + speed slashes */
     for (i = 0; i < (low ? 3 : 7); i++) {
@@ -1091,6 +1183,9 @@
         aa + 0.5 * (i % 2 ? 1 : -1),
         i % 4 === 0 ? COL.white : (i % 4 === 1 ? COL.pegTone : (i % 4 === 2 ? COL.tone : COL.goldHi)),
         life * (1 - 0.55 * k), low);
+      /* 2px trailing shard streak back toward the lock centre */
+      var ckx = Math.cos(aa) * rad, cky = Math.sin(aa) * rad + k * k * 10, ckl = 10 + 8 * k;
+      strokePath(ctx, [ckx - Math.cos(aa) * ckl, cky - Math.sin(aa) * ckl, ckx, cky], 2, i % 2 ? COL.rim : COL.pegTone, life * (1 - 0.55 * k) * 0.55);
     }
     for (i = 0; i < (low ? 1 : 4); i++) {
       k = frac(u * 1.15 + hash(i, aid + 49));
@@ -1107,6 +1202,9 @@
       rad = R * (0.42 + 0.56 * hash(i, aid + 95));
       px(ctx, Math.cos(aa) * rad - 1, Math.sin(aa) * rad - 5 - k * 16, 2, 2,
         i % 3 === 0 ? COL.goldHi : (i % 2 ? COL.rim : COL.pegTone), life * Math.sin(PI * clamp(k, 0.05, 0.95)) * 0.9);
+      /* 2px fine tail under each rising mote */
+      linePx(ctx, Math.cos(aa) * rad, Math.sin(aa) * rad - 2 - k * 16, Math.cos(aa) * rad, Math.sin(aa) * rad + 3 - k * 16,
+        i % 2 ? COL.rim : COL.goldHi, life * Math.sin(PI * clamp(k, 0.05, 0.95)) * 0.45, 2);
     }
     var hk = 1 - smooth(0, 0.35, u);
     star4(ctx, 0, 0, 12 + 9 * hk, COL.rim, life * (0.55 + 0.45 * hk), rot * 0.5, low);

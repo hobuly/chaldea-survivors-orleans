@@ -750,33 +750,51 @@
     ctx.restore();
   }
 
-  /* Bounded screen-centre release flash (canvas space). Low tier keeps ~half. */
+  /* Bounded screen-centre release flash (canvas space): tapered 2px lens bars + small hot core.
+   * No solid block; low tier keeps the same silhouette at ~60% intensity. */
   function centerFlash(ctx, alpha, k, low, spec) {
     if (alpha <= 0.004) return;
     var cw = (ctx.canvas && +ctx.canvas.width) || 1024, ch = (ctx.canvas && +ctx.canvas.height) || 576;
     var cx = cw * 0.5, cy = ch * 0.5;
+    k = clamp(k == null ? 0.6 : k, 0, 1);
+    var A = clamp(alpha, 0, 1) * (low ? 0.62 : 1);
     ctx.save();
     if (ctx.setTransform) ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.globalCompositeOperation = 'lighter';
-    /* horizontal lens band (bounded, <= 86% width) */
-    var sw = Math.min(cw * 0.86, cw * (0.46 + 0.36 * k)), sh = Math.max(4, Math.round((low ? 6 : 10) * (1 - 0.35 * k) / 2) * 2);
-    ctx.fillStyle = spec.gold || '#fff';
-    ctx.globalAlpha = clamp(alpha * (low ? 0.22 : 0.50), 0, 1);
-    ctx.fillRect(snap(cx - sw * 0.5), snap(cy - sh * 0.5), Math.round(sw / 2) * 2, sh);
-    /* vertical counter-band (short, <= 34% height) */
-    var vh = Math.min(ch * 0.34, ch * (0.16 + 0.14 * k)), vw = Math.max(4, Math.round((low ? 6 : 8) / 2) * 2);
-    ctx.fillStyle = spec.pale || '#fff';
-    ctx.globalAlpha = clamp(alpha * (low ? 0.18 : 0.40), 0, 1);
-    ctx.fillRect(snap(cx - vw * 0.5), snap(cy - vh * 0.5), vw, Math.round(vh / 2) * 2);
-    /* bright core: nested pixel cells, not a full-screen wash */
-    var W = Math.min(cw * (0.20 + 0.16 * k), cw * 0.40), H = Math.min(ch * (0.10 + 0.10 * k), ch * 0.22);
+    var g = spec.gold || '#fff', p = spec.pale || '#fff';
+    function bar(w, h, col, a) {
+      w = Math.round(w / 2) * 2; h = Math.max(2, Math.round(h / 2) * 2);
+      if (w <= 0 || a <= 0.004) return;
+      ctx.fillStyle = col; ctx.globalAlpha = clamp(a, 0, 1);
+      ctx.fillRect(snap(cx - w * 0.5), snap(cy - h * 0.5), w, h);
+    }
+    /* horizontal lens: three centred bars, longest <= 84% width */
+    var bw = Math.min(cw * 0.84, cw * (0.30 + 0.50 * k));
+    bar(bw, 4, g, A * 0.30);
+    bar(bw * 0.56, 6, p, A * 0.38);
+    bar(bw * 0.24, 8, '#ffffff', A * 0.48);
+    /* vertical counter band: short, <= 30% height */
+    var bh = Math.min(ch * 0.30, ch * (0.10 + 0.18 * k));
+    bar(4, bh, p, A * 0.26);
+    bar(6, bh * 0.46, '#ffffff', A * 0.36);
+    /* hot core: nested small cells, not a white slab */
+    var W = (low ? 30 : 48) + 20 * k, H = (low ? 18 : 26) + 14 * k;
     ctx.fillStyle = '#ffffff';
-    ctx.globalAlpha = clamp(alpha * (low ? 0.26 : 0.56), 0, 1);
+    ctx.globalAlpha = clamp(A * 0.46, 0, 1);
     ctx.fillRect(snap(cx - W * 0.5), snap(cy - H * 0.5), Math.round(W / 2) * 2, Math.round(H / 2) * 2);
-    ctx.fillStyle = '#ffffff';
-    ctx.globalAlpha = clamp(alpha * (low ? 0.18 : 0.36), 0, 1);
-    var W2 = W * 0.52, H2 = H * 0.56;
-    ctx.fillRect(snap(cx - W2 * 0.5), snap(cy - H2 * 0.5), Math.round(W2 / 2) * 2, Math.round(H2 / 2) * 2);
+    ctx.globalAlpha = clamp(A * 0.62, 0, 1);
+    ctx.fillRect(snap(cx - W * 0.28), snap(cy - H * 0.28), Math.round(W * 0.56 / 2) * 2, Math.round(H * 0.56 / 2) * 2);
+    /* thin diagonal streaks (normal only) */
+    if (!low) {
+      var dx = cw * (0.045 + 0.030 * k), dy = ch * 0.030;
+      var n = Math.max(3, Math.ceil(Math.max(dx, dy) / 2));
+      ctx.fillStyle = p; ctx.globalAlpha = clamp(A * 0.24, 0, 1);
+      for (var s = 1; s <= n; s++) {
+        var q = s / n;
+        ctx.fillRect(snap(cx + dx * q), snap(cy + dy * q), 2, 2);
+        ctx.fillRect(snap(cx - dx * q), snap(cy - dy * q), 2, 2);
+      }
+    }
     ctx.restore();
   }
 
@@ -858,20 +876,21 @@
     }
   }
 
-  /* ---- NP concert ring (radius 427, 0.28s): release instant + stage curtain + giant wave + dragon emblem ---- */
+  /* ---- NP concert ring (radius 427, 0.9s): release instant + stage curtain + giant wave + dragon emblem.
+   * Holds full through the first ~0.45s, then fades out under the stage field (no giant-wave pop). ---- */
   function npConcertRing(ctx, fx, u, low, state, env) {
     u = clamp(+u, 0, 1);
     var x = +fx.x, y = +fx.y, R = +fx.radius; if (!(R > 80)) R = 427;
     var dur = lifeOf(fx), id = actionOf(fx), s = sweepSign(fx);
     var endFade = endFadeOf(u);
     if (endFade <= 0.002) return;
-    var life = (1 - 0.55 * smooth(0.55, 1, u)) * endFade;
+    var life = (1 - 0.96 * smooth(0.50, 0.98, u)) * (0.62 + 0.38 * smooth(0.0, 0.05, u)) * endFade;
     if (life <= 0.004) return;
     var grow = easeOut(clamp(u / 0.40, 0, 1));
     var wave = TAU * u * 1.2 + hs(id, 1) * TAU;
 
-    /* release instant: bounded screen-centre flash */
-    var fl = 1 - smooth(0.03, 0.62, u);
+    /* release instant: bounded screen-centre flash, gone inside ~0.22s */
+    var fl = 1 - smooth(0.02, 0.26, u);
     if (fl > 0.004) centerFlash(ctx, fl, grow, low, NP_SPEC);
 
     ctx.save();
@@ -898,6 +917,9 @@
       ellipseArc(ctx, 0, R * 0.10, rx, ry, 0.26, 1.38, COL.body, 0.92 * lipA, 4);
       ellipseArc(ctx, 0, R * 0.10, rx, ry, 1.42, 2.72, COL.tone, 0.90 * lipA, 4);
       ellipseArc(ctx, 0, R * 0.10, rx, ry, 0.60, 2.05, COL.rim, 0.86 * lipA, 2);
+      /* 2px pale lip edge + inner cyan echo arc (extra ring layer, both tiers) */
+      ellipseArc(ctx, 0, R * 0.10, rx * 0.985, ry * 0.985, 0.36, 1.62, COL.pale, 0.56 * lipA, 2, brokenFn(id + 31, 3, 0.06));
+      ellipseArc(ctx, 0, R * 0.10, rx * 0.72, ry * 0.72, 1.80, 2.60, COL.cyan, 0.50 * lipA, 2);
       var fln = low ? 2 : 5;
       for (var fi = 0; fi < fln; fi++) {
         var fa = 0.42 + (fi + 0.5) / fln * 1.92;
@@ -909,12 +931,12 @@
       }
 
       /* main sound-wave crescent + staff echoes + aux arc */
-      var rr = R * (0.40 + 0.42 * grow);
-      if (rr > R * 0.84) rr = R * 0.84;
+      var rr = R * (0.40 + 0.46 * smooth(0.02, 0.92, u));
+      if (rr > R * 0.88) rr = R * 0.88;
       var headA = -PI * (0.42 + 0.38 * hs(id, 4));
       var span = 5.0 * (low ? 0.68 : 1.0) * (0.78 + 0.22 * grow);
       var tailQ = 0.40 * smooth(0.10, 0.85, u);
-      var thick = clamp(R * 0.070, 18, 32);
+      var thick = clamp(R * 0.070, 18, 32) * (0.55 + 0.45 * grow);
       var aTail = headA - s * span;
       var angFn = function (q) { return aTail + s * span * q; };
       var radFn = function (q) { return Math.min(R * 0.93, rr * (0.85 + 0.15 * q) + Math.sin(q * PI * 2.4 + wave * 0.2) * R * 0.008); };
@@ -926,6 +948,17 @@
       };
       var brk = brokenFn(id + 3, low ? 1 : 2, 0.034);
       strokeLayers(ctx, xFn, yFn, tailQ, 1, wFn, low ? SOUND_LOW : SOUND_LAYERS, life, function (t, q) { return q < 0.58 && brk(t, q); });
+      /* 2px pale rim on the outer edge of the front half + leading sparks ahead of the head */
+      var rimQX = function (q) { var a = angFn(q), rq = Math.min(R * 0.94, radFn(q) + thick * 0.46); return Math.cos(a) * rq; };
+      var rimQY = function (q) { var a = angFn(q), rq = Math.min(R * 0.94, radFn(q) + thick * 0.46); return Math.sin(a) * rq; };
+      strokeFn(ctx, rimQX, rimQY, tailQ + 0.35 * (1 - tailQ), 0.985, function () { return 2; }, COL.pale, life * 0.72, brokenFn(id + 9, 3, 0.05));
+      if (!low) {
+        for (var ls = 0; ls < 5; ls++) {
+          var lsa = headA + (ls - 2) * 0.22 + 0.10 * Math.sin(wave + ls);
+          var lsr = Math.min(R * 0.95, radFn(0.96) + thick * (0.55 + 0.10 * ls));
+          box(ctx, Math.cos(lsa) * lsr, Math.sin(lsa) * lsr, ls % 2 ? 4 : 2, 2, ls % 2 ? COL.pale : COL.hot, life * 0.84);
+        }
+      }
       var auxR = R * 0.40, auxA0 = headA + PI * 0.70, auxSpan = 1.15;
       if (!low) {
         for (var si = 0; si < 3; si++) {
@@ -1002,6 +1035,8 @@
     var intro = 0.66 + 0.34 * smooth(0, 0.08, u);
     var life = intro * endFade;
     if (life <= 0.004) return;
+    var introFade = 0.62 + 0.38 * smooth(0.0, 0.12, e);   /* stage enters under the release ring, never as a slab */
+    var floorA = life * introFade;
     var bob = 4 * Math.sin(TAU * u * dur * 0.55 + hs(id, 5) * TAU);
     var grow = 0.72 + 0.28 * smooth(0.0, 0.26, e);
     var dim = 1 - 0.30 * smooth(1.95, 2.95, e);
@@ -1015,14 +1050,17 @@
 
       /* ---------- 1) stage floor: asymmetric broken ellipses, no full ring wall ---------- */
       var rx = R * 0.82 * grow, ry = R * 0.47 * grow;
-      ellipseArc(ctx, 0, R * 0.08, rx + 2, ry + 2, 0.14, 2.78, COL.deep, 0.92 * life, 6);
-      ellipseArc(ctx, 0, R * 0.08, rx, ry, 0.30, 1.34, COL.body, 0.92 * life, 4);
-      ellipseArc(ctx, 0, R * 0.08, rx, ry, 1.20, 2.55, COL.tone, 0.88 * life, 4);
-      ellipseArc(ctx, 0, R * 0.08, rx, ry, 0.56, 1.90, COL.rim, 0.84 * life, 2);
-      ellipseArc(ctx, -R * 0.08, R * 0.00, rx * 0.74, ry * 0.74, -2.78, -2.05, COL.deep, 0.80 * life, 4);
-      ellipseArc(ctx, -R * 0.08, R * 0.00, rx * 0.74, ry * 0.74, -2.62, -2.10, COL.cyanDeep, 0.84 * life, 2);
-      ellipseArc(ctx, -R * 0.08, R * 0.00, rx * 0.74, ry * 0.74, -2.46, -2.26, COL.cyan, 0.86 * life, 2);
-      ellipseArc(ctx, R * 0.10, R * 0.10, rx * 0.55, ry * 0.55, 3.45, 4.55, COL.violet, 0.70 * life, 2);
+      ellipseArc(ctx, 0, R * 0.08, rx + 2, ry + 2, 0.14, 2.78, COL.deep, 0.92 * floorA, 6);
+      ellipseArc(ctx, 0, R * 0.08, rx, ry, 0.30, 1.34, COL.body, 0.92 * floorA, 4);
+      ellipseArc(ctx, 0, R * 0.08, rx, ry, 1.20, 2.55, COL.tone, 0.88 * floorA, 4);
+      ellipseArc(ctx, 0, R * 0.08, rx, ry, 0.56, 1.90, COL.rim, 0.84 * floorA, 2);
+      ellipseArc(ctx, -R * 0.08, R * 0.00, rx * 0.74, ry * 0.74, -2.78, -2.05, COL.deep, 0.80 * floorA, 4);
+      ellipseArc(ctx, -R * 0.08, R * 0.00, rx * 0.74, ry * 0.74, -2.62, -2.10, COL.cyanDeep, 0.84 * floorA, 2);
+      ellipseArc(ctx, -R * 0.08, R * 0.00, rx * 0.74, ry * 0.74, -2.46, -2.26, COL.cyan, 0.86 * floorA, 2);
+      ellipseArc(ctx, R * 0.10, R * 0.10, rx * 0.55, ry * 0.55, 3.45, 4.55, COL.violet, 0.70 * floorA, 2);
+      /* 2px pale floor rim + an inner cyan echo arc (extra ring layer, both tiers) */
+      ellipseArc(ctx, 0, R * 0.08, rx * 1.01, ry * 1.01, 0.62, 2.36, COL.pinkPale, 0.50 * floorA, 2, brokenFn(id + 32, 4, 0.06));
+      ellipseArc(ctx, -R * 0.05, R * 0.04, rx * 0.84, ry * 0.84, 2.98, 4.40, COL.cyanDeep, 0.46 * floorA, 2);
 
       /* footlights: 6 normal / 2 low, pulsing upward rays */
       var fl = low ? 2 : 6;
@@ -1031,11 +1069,11 @@
         var fx2 = Math.cos(fa) * rx * 0.97, fy2 = R * 0.08 + Math.sin(fa) * ry * 0.97;
         var fc = fi % 3 === 0 ? COL.cyan : (fi % 3 === 1 ? COL.gold : COL.rim);
         var fsnap = 0.55 + 0.45 * Math.sin(e * 3.0 + fi * 1.3);
-        box(ctx, fx2, fy2, 4, 4, COL.deep, life * 0.82);
-        box(ctx, fx2, fy2, 2, 2, fc, life * (0.6 + 0.4 * fsnap));
+        box(ctx, fx2, fy2, 4, 4, COL.deep, floorA * 0.82);
+        box(ctx, fx2, fy2, 2, 2, fc, floorA * (0.6 + 0.4 * fsnap));
         if (!low) {
           var rayL = R * (0.09 + 0.05 * fsnap);
-          pxLine(ctx, fx2, fy2, fx2 + Math.cos(fa - 1.45) * rayL, fy2 + Math.sin(fa - 1.45) * rayL, fc, life * 0.42 * (0.6 + 0.4 * fsnap), 2);
+          pxLine(ctx, fx2, fy2, fx2 + Math.cos(fa - 1.45) * rayL, fy2 + Math.sin(fa - 1.45) * rayL, fc, floorA * 0.42 * (0.6 + 0.4 * fsnap), 2);
         }
       }
 
@@ -1065,33 +1103,47 @@
       }
 
       /* ---------- 3) main sound wave + staff echo arcs + aux wave (asymmetric, never a ring wall) ---------- */
-      var wr = R * (0.52 + 0.22 * easeOut(clamp(u / 0.45, 0, 1)));
+      var wr = R * (0.44 + 0.30 * easeOut(clamp(u / 0.50, 0, 1)));
       if (wr > R * 0.89) wr = R * 0.89;
-      var aHead = -PI * 0.72 + rotW, aSpan = 3.0 * (0.9 + 0.1 * easeOut(clamp(u / 0.6, 0, 1)));
+      var aHead = -PI * 0.72 + rotW, aSpan = 3.0 * (0.9 + 0.1 * easeOut(clamp(u / 0.60, 0, 1)));
       var aTail = aHead - s * aSpan;
       var wxFn = function (q) { var a = aTail + s * aSpan * q; return Math.cos(a) * wr * (0.90 + 0.10 * q); };
       var wyFn = function (q) { var a = aTail + s * aSpan * q; return Math.sin(a) * wr * (0.90 + 0.10 * q); };
       var wTh = clamp(R * 0.082, 9, 26);
       var wf = function (q) { return 2 + (wTh - 2) * Math.pow(smooth(0.14, 0.95, q), 1.5); };
       var wb = brokenFn(id + 13, low ? 1 : 2, 0.045);
-      strokeLayers(ctx, wxFn, wyFn, 0.20 * smooth(0.2, 0.96, u), 1, wf, low ? SOUND_LOW : SOUND_LAYERS, life * 0.94 * dim,
+      var waveA = life * dim * (0.66 + 0.34 * smooth(0.0, 0.14, e));
+      strokeLayers(ctx, wxFn, wyFn, 0.20 * smooth(0.2, 0.96, u), 1, wf, low ? SOUND_LOW : SOUND_LAYERS, waveA * 0.94,
         function (t, q) { return q < 0.58 && wb(t, q); });
+      /* 2px pale rim on the outer edge of the head half + notes riding the wave front */
+      strokeFn(ctx,
+        function (q) { var a = aTail + s * aSpan * q; return Math.cos(a) * Math.min(R * 0.92, wr * (0.90 + 0.10 * q) + wTh * 0.46); },
+        function (q) { var a = aTail + s * aSpan * q; return Math.sin(a) * Math.min(R * 0.92, wr * (0.90 + 0.10 * q) + wTh * 0.46); },
+        0.70, 0.97, function () { return 2; }, COL.pale, waveA * 0.70, brokenFn(id + 17, 3, 0.05));
+      if (!low) {
+        for (var ln2 = 0; ln2 < 3; ln2++) {
+          var la = aHead + (ln2 - 1) * 0.26 + 0.08 * Math.sin(e * 1.7 + ln2);
+          var lr = Math.min(R * 0.93, wr * 1.02 + wTh * (0.8 + 0.25 * ln2));
+          drawNote(ctx, Math.cos(la) * lr - 4, Math.sin(la) * lr - 6, ln2 === 1 ? 2 : 1, waveA * 0.86, ln2 + id, false);
+          box(ctx, Math.cos(la) * (lr + 15), Math.sin(la) * (lr + 15), 2, 4, ln2 === 1 ? COL.core : COL.gold, waveA * 0.74);
+        }
+      }
       if (!low) {
         for (var sa = 0; sa < 3; sa++) {
           var sr2 = Math.min(R * 0.92, Math.max(R * 0.22, wr + (sa - 1) * (wTh * 0.72 + 3)));
           var sxx = function (q) { var a = lerp(aTail + 0.30, aHead - 0.16, q); return Math.cos(a) * sr2 * (0.97 + 0.03 * q); };
           var syy = function (q) { var a = lerp(aTail + 0.30, aHead - 0.16, q); return Math.sin(a) * sr2 * (0.97 + 0.03 * q); };
           var sbb = brokenFn(id + 70 + sa, 3, 0.055);
-          strokeFn(ctx, sxx, syy, 0.04, 0.95, function () { return 2; }, COL.deep, life * 0.66 * dim, sbb);
-          strokeFn(ctx, sxx, syy, 0.06, 0.92, function () { return 2; }, sa === 1 ? COL.cyan : (sa ? COL.rim : COL.gold), life * 0.76 * dim, sbb);
+          strokeFn(ctx, sxx, syy, 0.04, 0.95, function () { return 2; }, COL.deep, waveA * 0.66, sbb);
+          strokeFn(ctx, sxx, syy, 0.06, 0.92, function () { return 2; }, sa === 1 ? COL.cyan : (sa ? COL.rim : COL.gold), waveA * 0.76, sbb);
         }
         var ar = R * 0.42, aa0 = -PI * 1.02 + rotW, aa1 = -PI * 0.62 + rotW;
         var axFn = function (q) { var a = lerp(aa0, aa1, q); return Math.cos(a) * ar + R * 0.05; };
         var ayFn = function (q) { var a = lerp(aa0, aa1, q); return Math.sin(a) * ar * 0.86 - R * 0.02; };
         var aeb = brokenFn(id + 29, 2, 0.07);
-        strokeFn(ctx, axFn, ayFn, 0, 1, function (q) { return 2 + 5 * q; }, COL.deep, life * 0.72 * dim, aeb);
-        strokeFn(ctx, axFn, ayFn, 0.06, 0.94, function (q) { return 2 + 2 * q; }, COL.rim, life * 0.80 * dim, aeb);
-        strokeFn(ctx, axFn, ayFn, 0.68, 0.92, function () { return 2; }, COL.core, life * 0.86 * dim, null);
+        strokeFn(ctx, axFn, ayFn, 0, 1, function (q) { return 2 + 5 * q; }, COL.deep, waveA * 0.72, aeb);
+        strokeFn(ctx, axFn, ayFn, 0.06, 0.94, function (q) { return 2 + 2 * q; }, COL.rim, waveA * 0.80, aeb);
+        strokeFn(ctx, axFn, ayFn, 0.68, 0.92, function () { return 2; }, COL.core, waveA * 0.86, null);
       }
 
       /* ---------- 4) dragon emblem: the "龙" centrepiece roaring a sonic ring toward the wave ---------- */
@@ -1104,21 +1156,21 @@
 
       /* ---------- 5) centrepiece clef + big note + notes trajectory ---------- */
       var cs = clamp(R / 250, 0.86, 1.26);
-      drawClef(ctx, -R * 0.24, -R * 0.10 + bob, cs, life * dim, low, false);
-      star4(ctx, -R * 0.24 + 28 * cs, -R * 0.10 + bob - 34 * cs, clamp(R * 0.024, 5, 9), life * 0.94, COL.core, COL.cyan);
-      drawNote(ctx, R * 0.06, -R * 0.16 + bob * 0.7, low ? 2 : 3, life * dim, (id + 1) % 3, low);
+      drawClef(ctx, -R * 0.24, -R * 0.10 + bob, cs, life * dim * introFade, low, false);
+      star4(ctx, -R * 0.24 + 28 * cs, -R * 0.10 + bob - 34 * cs, clamp(R * 0.024, 5, 9), life * 0.94 * introFade, COL.core, COL.cyan);
+      drawNote(ctx, R * 0.06, -R * 0.16 + bob * 0.7, low ? 2 : 3, life * dim * introFade, (id + 1) % 3, low);
       var nn = low ? 1 : 5;
       for (var ni = 0; ni < nn; ni++) {
         var tq = (ni + 0.5) / nn;
         var na = lerp(0.45, -0.55, tq) + 0.10 * Math.sin(e * 1.4 + ni);
         var nr = R * (0.50 + 0.16 * tq);
         var nx = Math.cos(na) * nr, ny = Math.sin(na) * nr * 0.74 - R * 0.03 + bob * 0.5;
-        drawNote(ctx, nx - 4, ny - 4, ni === Math.floor(nn / 2) ? 2 : 1, life * 0.92 * dim, ni + id, false);
+        drawNote(ctx, nx - 4, ny - 4, ni === Math.floor(nn / 2) ? 2 : 1, life * 0.92 * dim * introFade, ni + id, false);
       }
 
       /* ---------- 6) two thin spotlight outlines from the stage lip upward ---------- */
       if (!low) {
-        var spotA = life * (1 - smooth(1.9, 2.8, e));
+        var spotA = life * introFade * (1 - smooth(1.9, 2.8, e));
         if (spotA > 0.004) {
           for (var si = 0; si < 2; si++) {
             var slx = (si ? 1 : -1) * R * 0.52, sly = R * 0.18;
@@ -1136,6 +1188,8 @@
         var er2 = R * (0.30 + 0.50 * smooth(1.55, 2.5, e));
         ellipseArc(ctx, 0, -R * 0.02, er2, er2 * 0.66, -PI * 0.92 + rotW, -PI * 0.25 + rotW, COL.deep, 0.60 * afterA, 4);
         ellipseArc(ctx, 0, -R * 0.02, er2, er2 * 0.66, -PI * 0.90 + rotW, -PI * 0.40 + rotW, COL.rim, 0.72 * afterA, 2);
+        /* 2px pale edge on the encore echo arc */
+        ellipseArc(ctx, 0, -R * 0.02, er2 * 0.99, er2 * 0.66 * 0.99, -PI * 0.84 + rotW, -PI * 0.34 + rotW, COL.pale, 0.62 * afterA, 2);
         star4(ctx, 0, R * 0.16, clamp(R * 0.05, 8, 16), afterA * 0.86, COL.core, COL.cyan);
         if (!low) {
           for (var ef = 0; ef < 8; ef++) {
@@ -1144,12 +1198,14 @@
             var efR1 = Math.min(R * 0.90, efR0 + R * (0.28 + 0.18 * hs(id, 305 + ef)) * smooth(1.5, 2.3, e));
             pxLine(ctx, Math.cos(efa) * efR0, Math.sin(efa) * efR0 * 0.7 - R * 0.05, Math.cos(efa) * efR1, Math.sin(efa) * efR1 * 0.7 - R * 0.05,
               ef % 2 ? COL.cyan : COL.gold, afterA * 0.80, 2);
+            /* 2px hot head on each spark fountain */
+            box(ctx, Math.cos(efa) * efR1, Math.sin(efa) * efR1 * 0.7 - R * 0.05, 4, 2, COL.core, afterA * 0.82);
           }
         }
       }
 
       /* ---------- 8) confetti + residual rising notes in the afterglow ---------- */
-      drawConfetti(ctx, u, dur, life, id, low, low ? 2 : (e > 1.6 ? 18 : 12), 0, -R * 0.02, R * 0.66, R * 0.50, 16);
+      drawConfetti(ctx, u, dur, life * introFade, id, low, low ? 2 : (e > 1.6 ? 18 : 12), 0, -R * 0.02, R * 0.66, R * 0.50, 16);
       if (e > 1.9) {
         var resA = (1 - smooth(1.9, 2.95, e)) * smooth(1.7, 2.1, e) * life;
         if (resA > 0.004) {
@@ -1160,7 +1216,7 @@
           }
         }
       }
-      star4(ctx, R * 0.02, R * 0.20, clamp(R * 0.032, 5, 9), life * 0.90, COL.core, COL.gold);
+      star4(ctx, R * 0.02, R * 0.20, clamp(R * 0.032, 5, 9), life * 0.90 * introFade, COL.core, COL.gold);
 
       /* ---------- 9) nameplate continues after the release ring, fades e 1.02-1.46 ---------- */
       var pa = (e < 0.30) ? 0 : (1 - smooth(1.02, 1.46, e));

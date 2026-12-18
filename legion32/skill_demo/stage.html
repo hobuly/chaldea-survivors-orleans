@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>技能演示舞台</title><link rel="icon" href="data:,">
+<style>
+html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#0d1620}
+canvas{display:block;width:100%;height:100%;background:#101b24}
+</style></head><body>
+<canvas id="scene" width="1024" height="576"></canvas>
+<script>
+(function(){
+  "use strict";
+  var q = new URLSearchParams(location.search), side = q.get('side') === 'new' ? 'new' : 'old';
+  var canvas = document.getElementById('scene'), ctx = canvas.getContext('2d');
+  var defs = new Map(), ready = false, loadErrors = [];
+  var current = null, animId = 0, bg = null;
+  var lastFrame = 0, fps = 60, frameCount = 0, lastFpsAt = 0;
+  var heroOrder = ['artoria','alter','castoria','jalter','kiyohime','elizabeth','medusa','jeanne','marie'];
+  function loadScript(src){
+    return new Promise(function(resolve,reject){
+      var s=document.createElement('script'); s.src=src; s.async=false;
+      s.onload=function(){resolve(src)}; s.onerror=function(){reject(new Error('load failed '+src))};
+      document.head.appendChild(s);
+    });
+  }
+  function makeBackground(){
+    var b=document.createElement('canvas'); b.width=1024; b.height=576; var g=b.getContext('2d');
+    var grad=g.createLinearGradient(0,0,0,576); grad.addColorStop(0,'#263b33'); grad.addColorStop(.56,'#3d5141'); grad.addColorStop(.57,'#6d5a42'); grad.addColorStop(1,'#4a3a2b');
+    g.fillStyle=grad; g.fillRect(0,0,1024,576);
+    // deterministic stone/dirt patches + road
+    var seed=17; function rnd(){ seed=(seed*1664525+1013904223)>>>0; return seed/4294967296; }
+    for(var i=0;i<900;i++){
+      var x=rnd()*1024,y=rnd()*576,w=2+Math.floor(rnd()*6),h=2+Math.floor(rnd()*4);
+      g.fillStyle = y>328 ? (rnd()>.5?'rgba(125,102,74,.22)':'rgba(45,33,24,.18)') : (rnd()>.5?'rgba(90,130,84,.16)':'rgba(22,45,34,.18)');
+      g.fillRect(x|0,y|0,w,h);
+    }
+    g.fillStyle='rgba(163,134,92,.42)'; g.beginPath(); g.moveTo(0,330); g.lineTo(1024,274); g.lineTo(1024,344); g.lineTo(0,402); g.closePath(); g.fill();
+    g.strokeStyle='rgba(230,206,164,.16)'; g.lineWidth=2; g.beginPath(); g.moveTo(0,330); g.lineTo(1024,274); g.stroke();
+    // simple trees and houses in the distance, very low contrast so the FX stays readable
+    for(var k=0;k<7;k++){ var tx=60+k*148+rnd()*30, ty=60+rnd()*115; g.fillStyle='rgba(22,36,31,.5)'; g.fillRect(tx-4,ty,8,54); g.beginPath(); g.arc(tx,ty-12,30,0,Math.PI*2); g.arc(tx-25,ty+2,25,0,Math.PI*2); g.arc(tx+27,ty+2,24,0,Math.PI*2); g.fill(); }
+    for(var hno=0;hno<3;hno++){ var hx=100+hno*360, hy=470+hno*18; g.fillStyle='rgba(58,43,37,.55)'; g.fillRect(hx,hy,120,54); g.fillStyle='rgba(30,25,24,.6)'; g.beginPath(); g.moveTo(hx-14,hy); g.lineTo(hx+60,hy-46); g.lineTo(hx+134,hy); g.closePath(); g.fill(); g.fillStyle='rgba(255,213,135,.4)'; g.fillRect(hx+28,hy+18,20,20); g.fillRect(hx+74,hy+18,20,20); }
+    // vignette
+    var rg=g.createRadialGradient(512,288,180,512,288,680); rg.addColorStop(0,'rgba(0,0,0,0)'); rg.addColorStop(1,'rgba(1,7,12,.62)'); g.fillStyle=rg; g.fillRect(0,0,1024,576);
+    return b;
+  }
+  function makeFx(id, def, hero, duration){
+    var suffix=id.split('.').slice(1).join('.');
+    var shape='circle', width=72, radius=110, x=512,y=294,x2=860,y2=294, angle=0, arc=2.2;
+    if(/fan|sweep|breath/.test(suffix)) shape='fan';
+    else if(/line|ray|beam|windup/.test(suffix)) shape='line';
+    else if(/ring|afterglow|pulse|area|circle|mark|ward|safe|bless|court|stage|brand|rune|mirror|dew|temple|gaze|bouquet|wish/.test(suffix)) shape = /ring|afterglow|pulse/.test(suffix) ? 'ring' : 'circle';
+    if(id.indexOf('beamNp')>=0) width = hero==='artoria' ? 231 : 202;
+    else if(id.indexOf('lineWide')>=0) width=115;
+    else if(id.indexOf('lineThin')>=0 || id.indexOf('lineNarrow')>=0) width=29;
+    else if(id.indexOf('fire.lineNp')>=0) width=194;
+    else if(id.indexOf('windup')>=0) width=6;
+    else if(id.indexOf('ray')>=0) width=14;
+    else if(/line/.test(suffix)) width=76;
+    if(shape==='fan'){ x=420; y=294; radius=280; arc=2.2; angle=-0.18; }
+    else if(shape==='line'){ x=250; y=294; x2=920; y2=294; }
+    if(/ringNp/.test(suffix)) radius = /bloom/.test(suffix) ? 470 : (/curseBurst/.test(suffix) ? 210 : 220);
+    else if(/ring/.test(shape) || /ring/.test(suffix)) radius=130;
+    if(/area/.test(suffix)) radius=Math.max(radius,190);
+    var kind=(def.kinds && def.kinds[0]) || 'light';
+    return {kind:kind, shape:shape, x:x, y:y, x2:x2, y2:y2, width:width, radius:radius, arc:arc, angle:angle, sweep:1,
+      color:'#ffffff', start:0, hit:duration*.34, end:duration, owner:1, actionId:9000+Math.abs(hashStr(id))%9000,
+      dur:duration, duration:duration, foe:false, danger:false};
+  }
+  function hashStr(s){ var h=0; for(var i=0;i<s.length;i++) h=(h*31+s.charCodeAt(i))|0; return h; }
+  function makeState(hero, now){
+    var m={defId:hero, uid:1, x:520, y:350, angle:0, npAt:0, actionKind:'np', actionAt:0, cards:{}, boss:false};
+    return {time:now, party:[m], enemies:[], projectiles:[], legions:[], world:{}, records:[], kills:0};
+  }
+  var activeDuration=1.4;
+  function setRoute(routeId){
+    if(!ready) return;
+    var def=defs.get(routeId);
+    if(!def){ current={id:routeId, missing:true}; status('该版本没有此路由: '+routeId); return; }
+    var hero=routeId.split('.')[0];
+    activeDuration = /Np|np|Afterglow|afterglow|ringPulse/.test(routeId) ? 2.15 : (/fan|line|ray|windup/.test(routeId) ? 1.05 : 1.45);
+    var fx=makeFx(routeId, def, hero, activeDuration);
+    current={id:routeId, def:def, fx:fx, hero:hero, t0:performance.now(), error:''};
+    lastFrame=0; lastFpsAt=0; frameCount=0;
+    if(!animId) animId=requestAnimationFrame(loop);
+  }
+  function status(s){ ctx.fillStyle='rgba(4,10,16,.8)'; ctx.fillRect(18,canvas.height-42,Math.min(canvas.width-36, Math.max(240, s.length*16+24)),28); ctx.fillStyle='#ffe4a8'; ctx.font='16px "Microsoft YaHei",sans-serif'; ctx.textAlign='left'; ctx.fillText(s,28,canvas.height-22); }
+  function loop(ts){
+    animId=0;
+    if(ts-lastFpsAt>1000){ fps=frameCount>0?frameCount*1000/(ts-lastFpsAt):60; frameCount=0; lastFpsAt=ts; }
+    frameCount++;
+    ctx.setTransform(1,0,0,1,0,0); ctx.globalAlpha=1; ctx.globalCompositeOperation='source-over';
+    ctx.drawImage(bg,0,0);
+    if(current && current.def){
+      var now=ts/1000;
+      var elapsed=(performance.now()-current.t0)/1000;
+      var u=(elapsed/activeDuration)%1;
+      var fx=current.fx; fx.start=0; fx.hit=activeDuration*.34; fx.end=activeDuration;
+      var state=makeState(current.hero, elapsed);
+      var env={lane:'effect', shape:fx.shape, defId:current.hero, enemyType:null, tier:current.def.tier||'skill', u:u, low:false, route:current.id};
+      ctx.save();
+      try{ current.def.draw.call(current.def, ctx, fx, u, false, state, env); current.error=''; }
+      catch(e){ current.error=(e&&e.message)?e.message:String(e); }
+      finally{ ctx.restore(); }
+    }
+    ctx.fillStyle='rgba(4,11,18,.72)'; ctx.fillRect(18,16,210,34); ctx.fillStyle='#fff1cd'; ctx.font='bold 18px "Microsoft YaHei",sans-serif'; ctx.textAlign='left';
+    ctx.fillText((side==='new'?'新版 V6':'旧版 V5'),30,40);
+    if(current){ ctx.fillStyle='rgba(4,11,18,.64)'; ctx.fillRect(18,58,Math.max(260,Math.min(canvas.width-36,current.id.length*9+26)),30); ctx.fillStyle='#b9dcff'; ctx.font='14px Consolas,monospace'; ctx.fillText(current.id,30,79); }
+    if(current && current.error) status('渲染异常: '+current.error);
+    if(ready && !current){ ctx.fillStyle='rgba(4,11,18,.7)'; ctx.fillRect(330,260,364,48); ctx.fillStyle='#ffe4a8'; ctx.font='20px "Microsoft YaHei",sans-serif'; ctx.textAlign='center'; ctx.fillText('请在左侧选择技能',512,291); }
+    animId=requestAnimationFrame(loop);
+  }
+  function setRoutesUI(){ window.__demo={ready:ready, side:side, routes:Array.from(defs.keys()).sort(), errors:loadErrors.slice(), setRoute:setRoute, getState:function(){return current?{id:current.id,error:current.error||''}:null;}}; }
+  (async function init(){
+    try{
+      bg=makeBackground();
+      await loadScript(side+'/allfx/core.js');
+      await loadScript(side+'/allfx/vendor/saber-a3.js');
+      var orig=AllFX.register;
+      AllFX.register=function(def){ if(def&&def.id) defs.set(def.id,def); return orig.call(AllFX,def); };
+      for(var i=0;i<heroOrder.length;i++) await loadScript(side+'/allfx/heroes/'+heroOrder[i]+'.js');
+      ready=true; setRoutesUI();
+      if(window.parent!==window) window.parent.postMessage({type:'demo-ready',side:side,routes:window.__demo.routes,errors:loadErrors},'*');
+      window.addEventListener('message', function(ev){ var m=ev.data||{}; if(m.type==='play'&&m.routeId) setRoute(m.routeId); if(m.type==='debug-route') window.__debugRoute=m.routeId; });
+      animId=requestAnimationFrame(loop);
+    }catch(e){
+      loadErrors.push((e&&e.message)?e.message:String(e)); ready=true; setRoutesUI();
+      if(window.parent!==window) window.parent.postMessage({type:'demo-ready',side:side,routes:[],errors:loadErrors},'*');
+      ctx.drawImage(bg,0,0); status('舞台加载失败: '+loadErrors.join(' / '));
+    }
+  })();
+})();
+</script>
+</body></html>

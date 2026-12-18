@@ -1563,6 +1563,15 @@
     for (i = 1; i <= n; i++) inner.push([ptsT[i][0], ptsT[i][1] + (ptsB[i][1] - ptsT[i][1]) * 0.16]);
     for (i = n; i >= 1; i--) inner.push([ptsT[i][0], ptsT[i][1] + (ptsB[i][1] - ptsT[i][1]) * 0.42]);
     poly(ctx, inner, C.flamePale, 0.62 * a);
+    /* NP polish: clean 2px rim light along both cloth edges + white-hot hoist line */
+    var edgeTop = [], edgeBot = [];
+    for (i = 1; i <= n; i++) {
+      edgeTop.push([ptsT[i][0], ptsT[i][1] + 4]);
+      edgeBot.push([ptsB[i][0], ptsB[i][1] - 4]);
+    }
+    strokePx(ctx, edgeTop, C.flamePale, 0.74 * a, 2);
+    if (!low) strokePx(ctx, edgeBot, C.white, 0.62 * a, 2);
+    linePx(ctx, x0 + dir * 4, top + 6, x0 + dir * 4, top + hgt * 0.70, C.white, 0.62 * a, 2);
     /* fold lines */
     if (!low) {
       for (i = 1; i < n; i += 2) {
@@ -1606,6 +1615,7 @@
     var aid = fx.actionId | 0, ph = seedOf(fx), dir = sweepSign(fx), endA = endFade(u);
     var chargeA = (0.55 + 0.45 * smooth(0, 0.04, u)) * (1 - smooth(0.15, 0.34, u));
     var surge = easeOut(clamp((u - 0.03) / 0.19, 0, 1));
+    var nPil = low ? 3 : 6;   /* main/residual flame-column count shared by main + afterglow */
     var mainA = surge * (1 - smooth(0.66, 0.92, u));
     var flashK = Math.max(0, 1 - Math.abs(u - 0.115) / 0.085);
     var shockK = smooth(0.07, 0.135, u) * (1 - smooth(0.28, 0.44, u));
@@ -1643,6 +1653,17 @@
       }
       star4(ctx, 0, -cs * 0.3, Math.max(4, R * 0.045), 0.3, 0.95 * chargeA, low, true);
       flameTongue(ctx, 0, -cs * 0.9, -PI / 2 + 0.10 * Math.sin(u * 8 + ph), R * (0.30 + 0.34 * surge), R * 0.075, 0.18, chargeA * 0.9, low);
+      /* NP polish: 2px rim arc + converging motes with tails (charge pulls inward) */
+      if (!low) arcRun(ctx, gr + 3, rotC + 0.20, rotC + 1.55, C.rim, 0.6 * chargeA, 2);
+      for (i = 0; i < (low ? 2 : 6); i++) {
+        k = frac(u * 1.25 + hash(i, aid + 101));
+        a = rotC + i * TAU / (low ? 2 : 6) + 0.25 * Math.sin(ph + i * 1.3);
+        var pd = gr * (1.86 - 1.02 * k);
+        linePx(ctx, Math.cos(a) * pd * 1.16, Math.sin(a) * pd * 0.72 * 1.16, Math.cos(a) * pd, Math.sin(a) * pd * 0.72,
+          i % 2 ? C.flamePale : C.blueWhite, chargeA * Math.sin(PI * clamp(k, 0.04, 0.96)) * 0.78, 2);
+        px(ctx, Math.cos(a) * pd - 1, Math.sin(a) * pd * 0.72 - 1, 2, 2, i % 3 === 0 ? C.white : C.rim,
+          chargeA * Math.sin(PI * clamp(k, 0.04, 0.96)) * 0.92);
+      }
     }
 
     /* ---------- 2) release shock ring, flattened to the ground plane ---------- */
@@ -1654,9 +1675,20 @@
       ctx.strokeStyle = C.flameGold; ctx.globalAlpha = clamp(0.92 * shockK, 0, 1); ctx.lineWidth = 3;
       ctx.beginPath(); ctx.ellipse(0, R * 0.10, rr, rr * 0.62, 0, 0, TAU); ctx.stroke();
       if (!low) {
-        ctx.strokeStyle = C.white; ctx.globalAlpha = clamp(0.62 * shockK, 0, 1); ctx.lineWidth = 1.5;
+        ctx.strokeStyle = C.white; ctx.globalAlpha = clamp(0.62 * shockK, 0, 1); ctx.lineWidth = 2;
         ctx.beginPath(); ctx.ellipse(0, R * 0.10, rr * 0.985, rr * 0.62 * 0.985, 0, 0, TAU); ctx.stroke();
       }
+      ctx.restore();
+    }
+    /* 2b) NP polish: 2px echo ellipse peels off the shock and settles into the anchored ring */
+    var echoK = smooth(0.18, 0.34, u) * (1 - smooth(0.56, 0.78, u));
+    if (echoK > 0.01) {
+      var echoR = R * (0.86 + 0.06 * surge) * (1 + 0.34 * smooth(0.18, 0.78, u));
+      ctx.save();
+      ctx.strokeStyle = C.ink; ctx.globalAlpha = clamp(0.34 * echoK, 0, 1); ctx.lineWidth = 5;
+      ctx.beginPath(); ctx.ellipse(0, R * 0.12, echoR, echoR * 0.62, 0, 0, TAU); ctx.stroke();
+      ctx.strokeStyle = C.flamePale; ctx.globalAlpha = clamp(0.58 * echoK, 0, 1); ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.ellipse(0, R * 0.12, echoR, echoR * 0.62, 0, 0, TAU); ctx.stroke();
       ctx.restore();
     }
 
@@ -1690,12 +1722,22 @@
       }
       /* central flame column behind the banner */
       var nPil = low ? 3 : 6;
+      var lateM = smooth(0.72, 0.95, u);   /* late taper shared with the afterglow hand-off */
       for (i = 0; i < nPil; i++) {
         var fpx = (i - (nPil - 1) / 2) * R * 0.16 + R * 0.05;
-        var pLen = R * (i === (nPil - 1) / 2 ? 1.30 : (0.98 + 0.26 * hash(i, aid + 13))) * (0.50 + 0.50 * surge) * (0.30 + 0.70 * mainA);
-        var pWid = R * (0.125 + 0.04 * hash(i, aid + 15));
+        var pLen = R * (i === (nPil - 1) / 2 ? 1.30 : (0.98 + 0.26 * hash(i, aid + 13))) * (0.50 + 0.50 * surge) * (0.30 + 0.70 * mainA) * (1 - 0.42 * lateM);
+        var pWid = R * (0.125 + 0.04 * hash(i, aid + 15)) * (1 - 0.28 * lateM);
         var lean = (i - (nPil - 1) / 2) * 0.055 + 0.10 * Math.sin(u * 5.2 + i * 1.3 + (aid & 7) * 0.2);
         flameTongue(ctx, fpx, R * 0.34, -PI / 2 + lean, pLen, pWid, 0.22 * Math.sin(u * 4.6 + i * 1.9), mainA, low);
+      }
+      /* NP polish: 2px spark leaders lifting off the central flame column, tails trailing down */
+      var pLead = low ? 2 : 6;
+      for (i = 0; i < pLead; i++) {
+        k = frac(u * 1.5 + hash(i, aid + 111));
+        var lpx = R * 0.05 + (i - (pLead - 1) / 2) * R * 0.085 + 4 * Math.sin(k * 5 + i);
+        var lpy = R * 0.26 - R * (1.02 + 0.18 * hash(i, aid + 113)) * (0.50 + 0.50 * surge) - k * R * 0.36;
+        linePx(ctx, lpx, lpy + 9, lpx, lpy, i % 2 ? C.flamePale : C.white, mainA * Math.sin(PI * clamp(k, 0.04, 0.96)) * 0.74, 2);
+        px(ctx, lpx - 1, lpy - 2, 2, 2, i % 3 === 0 ? C.white : C.flameGold, mainA * Math.sin(PI * clamp(k, 0.04, 0.96)));
       }
       /* six-wing fan behind the banner */
       var wingN = low ? 2 : 6;
@@ -1707,11 +1749,22 @@
           body: tier === 0 ? C.body : C.tone, hi: tier === 0 ? C.rim : C.tone, edge: C.rim,
           tipStar: !low && tier < 2, tatter: !low, warm: true, tipBoost: tier === 0 ? 0.8 : 0.2
         }, mainA, low, ph + 3 + i);
+        /* NP polish: 2px white-hot spine on the two lead wings (kept in low) */
+        if (tier === 0) linePx(ctx, Math.cos(ang) * R * 0.26, Math.sin(ang) * R * 0.26,
+          Math.cos(ang) * R * 0.80 * (0.86 + 0.14 * surge), Math.sin(ang) * R * 0.80 * (0.86 + 0.14 * surge), C.white, mainA * 0.55, 2);
       }
       /* release flash, drawn over the flames/wings but under the banner so the crest stays readable */
       if (flashK > 0.01) npFlash(ctx, 0, -R * 0.32, R * 1.75, flashK, low, C.flamePale, C.flameGold);
       if (flashK > 0.004) centerFlash(ctx, flashK, clamp((u - 0.04) / 0.30, 0, 1), low, NP_SPEC);
       pucelleBanner(ctx, 0, 0, R, u, mainA, low, dir, aid);
+      /* NP polish: 2px sparks lifting off the spear finial, fine tails */
+      for (i = 0; i < (low ? 2 : 5); i++) {
+        k = frac(u * 1.35 + hash(i, aid + 117));
+        var fsx = 14 + (hash(i, aid + 119) - 0.5) * R * 0.14 + (i - 2) * 3;
+        var fsy = -R * 1.30 - k * R * 0.30;
+        linePx(ctx, fsx, fsy + 8, fsx, fsy, i % 2 ? C.flamePale : C.white, mainA * Math.sin(PI * clamp(k, 0.05, 0.95)) * 0.7, 2);
+        px(ctx, fsx - 1, fsy - 2, 2, 2, i % 3 === 0 ? C.white : C.flameGold, mainA * Math.sin(PI * clamp(k, 0.05, 0.95)));
+      }
     }
 
     /* ---------- 4) environment: front ring flames, rising embers, dust, feather chips ---------- */
@@ -1743,21 +1796,26 @@
         var eCol = i % 4 === 0 ? C.white : (i % 3 === 0 ? C.flamePale : (i % 2 ? C.flameGold : C.tone));
         px(ctx, x, y, 2, i % 5 === 0 ? 4 : 2, eCol, Math.sin(PI * clamp(k, 0.04, 0.96)) * (0.55 + 0.40 * mainA));
         if (!low && i % 3 === 0) px(ctx, x - 2, y + 3, 2, 2, C.flameGold, (1 - k) * 0.55 * mainA);
+        /* NP polish: 2px fine ember tail (normal only) */
+        if (!low && i % 2 === 0) linePx(ctx, x, y + 4, x, y + 9, i % 4 === 0 ? C.flamePale : C.flameGold, mainA * (1 - k) * 0.5, 2);
       }
     }
 
     /* ---------- 5) afterglow: residual flame wisps, ember column, ring ghosts, cross ---------- */
     if (agl > 0.01) {
       var agS = 1 - 0.25 * smooth(0.80, 1, u);
+      /* NP polish: residual column keeps the exact main pillar bases, only shorter/narrower —
+       * reads as the main six flames contracting while their alpha hands off to the afterglow */
       for (i = 0; i < (low ? 2 : 5); i++) {
-        var ax = (i - ((low ? 2 : 5) - 1) / 2) * R * 0.18 + 4;
+        var ax = (i - (nPil - 1) / 2) * R * 0.16 + R * 0.05;
         var alen = R * (0.85 + 0.22 * hash(i, aid + 71)) * agS;
-        flameTongue(ctx, ax, R * 0.40, -PI / 2 + 0.12 * Math.sin(u * 5.6 + i * 1.4 + ph), alen, R * 0.075, 0.24 * Math.sin(u * 4.2 + i * 1.7), agl * 0.82, low);
+        flameTongue(ctx, ax, R * 0.34, -PI / 2 + 0.12 * Math.sin(u * 5.6 + i * 1.4 + ph), alen, R * 0.075, 0.24 * Math.sin(u * 4.2 + i * 1.7), agl * 0.82, low);
       }
+      var agRing = R * (0.86 + 0.06 * surge) * (1 - 0.08 * smooth(0.66, 1, u));
       for (i = 0; i < (low ? 2 : 6); i++) {
         a = ph + i * TAU / 6 + 0.2;
-        arcRun(ctx, R * (0.80 + 0.04 * Math.sin(u * 5 + i)), a, a + 0.74, i % 2 ? C.flameGold : C.tone, 0.72 * agl, 2);
-        if (!low) arcRun(ctx, R * 0.802 + 2, a + 0.08, a + 0.66, C.white, 0.5 * agl, 1);
+        arcRun(ctx, agRing * (0.985 + 0.035 * Math.sin(u * 5 + i)), a, a + 0.74, i % 2 ? C.flameGold : C.tone, 0.72 * agl, 2);
+        if (!low) arcRun(ctx, agRing * 0.985 + 2, a + 0.08, a + 0.66, C.white, 0.5 * agl, 2);
       }
       var nAg = low ? 4 : 18;
       for (i = 0; i < nAg; i++) {
@@ -1767,6 +1825,7 @@
         y = -k * R * 1.35 + R * 0.25 + Math.sin(a) * dd * 0.35;
         x = Math.cos(a) * dd + 5 * Math.sin(k * 7 + i);
         px(ctx, x, y, 2, i % 4 === 0 ? 4 : 2, i % 3 === 0 ? C.white : (i % 2 ? C.flameGold : C.flamePale), Math.sin(PI * clamp(k, 0.05, 0.95)) * agl * 0.85);
+        if (!low && i % 2 === 0) linePx(ctx, x, y + 4, x, y + 9, i % 3 === 0 ? C.white : C.flameGold, agl * (1 - k) * 0.45, 2);
       }
       /* residual cross star and a needle halo */
       star4(ctx, 0, -R * 0.1, (low ? 8 : 14) * (0.7 + 0.3 * agS), u * 0.6, 0.90 * agl, low, true);
