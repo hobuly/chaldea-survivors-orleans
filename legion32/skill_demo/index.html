@@ -26,7 +26,24 @@ main{padding:14px 16px 22px;min-width:0;overflow:auto;max-height:calc(100vh - 82
 .panel iframe{display:block;width:100%;aspect-ratio:16/9;border:0;background:#101b24}
 .footnote{color:#8ba5ba;font-size:12px;line-height:1.6;margin-top:12px}
 #status{color:#ffcf86}
-@media(max-width:980px){.wrap{grid-template-columns:230px minmax(0,1fr)}aside{padding:10px}main{padding:10px}.compare{gap:7px}}
+#reviewPanel{border:1px solid #315873;border-radius:6px;background:#0b1e31;padding:12px 14px;margin-top:14px}
+.reviewTop{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;font-size:13px}
+#reviewSkill{color:#ffe0a2;font-weight:bold}
+.reviewHint{color:#8fa9bd;font-size:12px;text-align:right;line-height:1.5}
+.rejectBtn{display:block;width:100%;margin:8px 0 9px;padding:10px;border-radius:5px;border:1px solid #d4756a;background:#4a1d22;color:#ffe7e0;font-weight:bold;font-size:15px}
+.rejectBtn:hover{background:#65252c}.rejectBtn.on{background:#7a2028;border-color:#ff9b91}
+#feedbackInput{display:block;width:100%;resize:vertical;min-height:76px;border:1px solid #355b77;border-radius:5px;background:#081522;color:#e9f4ff;padding:9px 10px;font:14px/1.5 "Microsoft YaHei",sans-serif}
+.reviewActions{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:8px}
+.reviewActions .tool{flex:0 0 auto;padding:6px 10px}
+#reviewStatus{color:#9ed5b0;font-size:12px}
+.rejectedList{margin-top:10px;display:flex;flex-direction:column;gap:5px}
+.rejectedEmpty{color:#819bb0;font-size:12px}
+.rejectedItem{display:flex;gap:6px;align-items:flex-start;border:1px solid #5d3a40;border-radius:4px;background:#1b141b;padding:5px 7px;font-size:12px;line-height:1.45}
+.rejectedItem .go{flex:1;text-align:left;border:0;background:none;color:#ffd7c8;cursor:pointer;font:inherit;padding:0}
+.rejectedItem .rm{border:1px solid #6e4a4a;border-radius:3px;background:#291a1d;color:#e7c5c5;font-size:11px;cursor:pointer;padding:2px 6px}
+.routeBtn.rejected{border-color:#c06262;background:#311b22}
+.routeBtn.rejected small{color:#d38f8f}
+@media(max-width:980px){.wrap{grid-template-columns:230px minmax(0,1fr)}aside{padding:10px}main{padding:10px}.compare{gap:7px}.reviewTop{display:block}.reviewHint{text-align:left;margin-top:4px}}
 </style></head><body>
 <header>
   <div><h1>V32 技能演示 · 旧版 V5 / 新版 V6</h1><div class="sub">左侧旧版（上一轮发布） · 右侧新版（本轮精修） · 同一路线同步播放</div></div>
@@ -45,6 +62,13 @@ main{padding:14px 16px 22px;min-width:0;overflow:auto;max-height:calc(100vh - 82
       <div class="panel"><div class="panelHead">旧版 V5 <span>上一轮发布 · 2026-12-18 15:00 前</span></div><iframe id="oldFrame" src="stage.html?side=old" title="旧版技能演示"></iframe></div>
       <div class="panel"><div class="panelHead">新版 V6 <span>本轮精修 · 细节与过渡</span></div><iframe id="newFrame" src="stage.html?side=new" title="新版技能演示"></iframe></div>
     </div>
+    <section id="reviewPanel" aria-label="打回与意见">
+      <div class="reviewTop"><div><b>当前技能：</b><span id="reviewSkill">未选择</span></div><div class="reviewHint">不满意就点“打回”，再在下面写意见；打回记录保存在当前浏览器，可复制/下载清单发出</div></div>
+      <button id="rejectBtn" class="rejectBtn" type="button">打回当前技能（新版 V6）</button>
+      <textarea id="feedbackInput" rows="3" placeholder="打回后在这里写意见：颜色、细节、过渡、哪一帧、希望怎么改……"></textarea>
+      <div class="reviewActions"><button id="copyReviews" class="tool" type="button">复制打回清单</button><button id="downloadReviews" class="tool" type="button">下载打回清单</button><button id="clearCurrent" class="tool" type="button">清空当前意见</button><span id="reviewStatus" role="status"></span></div>
+      <div id="rejectedList" class="rejectedList" aria-live="polite"></div>
+    </section>
     <div class="footnote">覆盖九名从者全部 79 条已注册的 AllFX 技能/攻击/宝具路由（artoria 11、alter 8、castoria 9、jalter 9、kiyohime 7、elizabeth 8、medusa 7、jeanne 11、marie 9，少量路线随版本同 ID 对比）。点击左侧任意一条，左右两个舞台同时循环播放同一触发参数；舞台用中性麦田背景，便于看清颜色、边缘光和过渡。旧版舞台读取冻结的 V5 allfx 快照，新版舞台读取当前主仓库 allfx。</div>
   </main>
 </div>
@@ -69,12 +93,77 @@ main{padding:14px 16px 22px;min-width:0;overflow:auto;max-height:calc(100vh - 82
   var heroesEl=document.getElementById('heroes'), routesEl=document.getElementById('routes'), currentEl=document.getElementById('current'), countEl=document.getElementById('count'), statusEl=document.getElementById('status');
   function suffix(id){return id.split('.').slice(1).join('.');}
   function label(id){return labels[suffix(id)]||suffix(id);}
+  var STORE_KEY='v32_skill_demo_reviews_v1', reviews={};
+  try{reviews=JSON.parse(localStorage.getItem(STORE_KEY)||'{}')||{};}catch(e){reviews={};}
+  var reviewSkillEl=document.getElementById('reviewSkill'), rejectBtn=document.getElementById('rejectBtn'), feedbackInput=document.getElementById('feedbackInput'), reviewStatus=document.getElementById('reviewStatus'), rejectedList=document.getElementById('rejectedList');
+  function heroOf(id){return id.split('.')[0];}
+  function saveReviews(){try{localStorage.setItem(STORE_KEY,JSON.stringify(reviews));}catch(e){}}
+  function recordFor(id){if(!reviews[id])reviews[id]={routeId:id,rejected:false,comment:'',at:0};return reviews[id];}
+  function updateRouteMarks(){[].forEach.call(routesEl.children,function(b){var r=reviews[b.dataset.route];b.classList.toggle('rejected',!!(r&&r.rejected));});}
+  function renderRejectedList(){
+    var ids=Object.keys(reviews).filter(function(id){return reviews[id].rejected;}).sort(function(a,b){return (reviews[b].at||0)-(reviews[a].at||0);});
+    rejectedList.innerHTML='';
+    if(!ids.length){var em=document.createElement('div');em.className='rejectedEmpty';em.textContent='暂无打回条目';rejectedList.appendChild(em);return;}
+    ids.forEach(function(id){
+      var r=reviews[id], item=document.createElement('div');item.className='rejectedItem';
+      var go=document.createElement('button');go.type='button';go.className='go';go.textContent=(names[heroOf(id)]||heroOf(id))+' / '+label(id)+(r.comment?' — '+r.comment.replace(/\s+/g,' ').slice(0,120):' — 未填写意见');go.onclick=function(){play(id)};
+      var rm=document.createElement('button');rm.type='button';rm.className='rm';rm.textContent='撤销';rm.onclick=function(){delete reviews[id];saveReviews();reviewStatus.textContent='已撤销打回';if(id===currentId){feedbackInput.value='';}updateReviewPanel();};
+      item.appendChild(go);item.appendChild(rm);rejectedList.appendChild(item);
+    });
+  }
+  function updateReviewPanel(){
+    if(!currentId){reviewSkillEl.textContent='未选择';rejectBtn.classList.remove('on');rejectBtn.textContent='打回当前技能（新版 V6）';feedbackInput.value='';renderRejectedList();updateRouteMarks();return;}
+    var r=reviews[currentId], rejected=!!(r&&r.rejected);
+    reviewSkillEl.textContent=names[heroOf(currentId)]+' / '+label(currentId);
+    rejectBtn.classList.toggle('on',rejected);
+    rejectBtn.textContent=rejected?'已打回 · 继续在下面写意见':'打回当前技能（新版 V6）';
+    feedbackInput.value=(r&&r.comment)||'';
+    renderRejectedList();updateRouteMarks();
+  }
+  function reviewMarkdown(){
+    var ids=Object.keys(reviews).filter(function(id){return reviews[id].rejected;}).sort(function(a,b){return (reviews[a].at||0)-(reviews[b].at||0);});
+    var lines=['# V32 技能打回清单','','- 生成：'+new Date().toLocaleString(),'- 新版：V6（主仓库当前前端）',''];
+    if(!ids.length){lines.push('（暂无打回条目）');return lines.join('\n');}
+    ids.forEach(function(id){var r=reviews[id];lines.push('## '+names[heroOf(id)]+' / '+label(id));lines.push('- route: `'+id+'`');lines.push('- 意见：'+(r.comment||'（未填写）'));lines.push('');});
+    return lines.join('\n');
+  }
+  function copyText(text){
+    if(navigator.clipboard&&navigator.clipboard.writeText)return navigator.clipboard.writeText(text);
+    return new Promise(function(resolve,reject){var ta=document.createElement('textarea');ta.value=text;document.body.appendChild(ta);ta.select();try{document.execCommand('copy');resolve();}catch(e){reject(e);}finally{ta.remove();}});
+  }
+  rejectBtn.onclick=function(){
+    if(!currentId){reviewStatus.textContent='请先选择技能';return;}
+    var r=recordFor(currentId);r.rejected=true;r.at=Date.now();saveReviews();updateReviewPanel();feedbackInput.focus();
+    reviewStatus.textContent='已打回，请在下面写意见';
+  };
+  feedbackInput.addEventListener('input',function(){
+    if(!currentId)return;
+    var r=recordFor(currentId);r.comment=this.value;saveReviews();
+    reviewStatus.textContent=r.rejected?'意见已保存':'草稿已保存（尚未打回）';
+    renderRejectedList();
+  });
+  feedbackInput.addEventListener('change',renderRejectedList);
+  document.getElementById('copyReviews').onclick=function(){
+    copyText(reviewMarkdown()).then(function(){reviewStatus.textContent='打回清单已复制，可粘贴发出';}).catch(function(){reviewStatus.textContent='复制失败，请用下载按钮';});
+  };
+  document.getElementById('downloadReviews').onclick=function(){
+    var blob=new Blob([reviewMarkdown()],{type:'text/markdown;charset=utf-8'}), a=document.createElement('a'), d=new Date();
+    function pad(n){return String(n).padStart(2,'0');}
+    a.href=URL.createObjectURL(blob);a.download='V32_技能打回清单_'+d.getFullYear()+pad(d.getMonth()+1)+pad(d.getDate())+'_'+pad(d.getHours())+pad(d.getMinutes())+'.md';
+    document.body.appendChild(a);a.click();setTimeout(function(){URL.revokeObjectURL(a.href);a.remove();},500);reviewStatus.textContent='已生成打回清单下载';
+  };
+  document.getElementById('clearCurrent').onclick=function(){
+    if(!currentId){reviewStatus.textContent='请先选择技能';return;}
+    if(reviews[currentId]){if(reviews[currentId].rejected){reviews[currentId].comment='';}else{delete reviews[currentId];}saveReviews();}
+    updateReviewPanel();reviewStatus.textContent='当前意见已清空';
+  };
   function play(id){
     currentId=id;
     frameOld.contentWindow.postMessage({type:'play',routeId:id},'*');
     frameNew.contentWindow.postMessage({type:'play',routeId:id},'*');
     currentEl.textContent=names[id.split('.')[0]]+' / '+label(id)+'　·　'+id;
     [].forEach.call(routesEl.children,function(b){b.classList.toggle('on',b.dataset.route===id);});
+    updateReviewPanel();
   }
   function filtered(){return hero==='all'?allRoutes:allRoutes.filter(function(id){return id.indexOf(hero+'.')===0;});}
   function buildHeroes(){
@@ -89,6 +178,7 @@ main{padding:14px 16px 22px;min-width:0;overflow:auto;max-height:calc(100vh - 82
     countEl.textContent='当前 '+names[hero]+' · '+list.length+' 条 / 全库 '+allRoutes.length+' 条';
     if(list.length && list.indexOf(currentId)<0) play(list[0]);
     if(!list.length) currentEl.textContent='该分类暂无路由';
+    updateRouteMarks();
   }
   document.getElementById('prev').onclick=function(){var l=filtered(); if(!l.length)return; var i=l.indexOf(currentId); play(l[(i-1+l.length)%l.length]);};
   document.getElementById('next').onclick=function(){var l=filtered(); if(!l.length)return; var i=l.indexOf(currentId); play(l[(i+1)%l.length]);};
@@ -109,7 +199,7 @@ main{padding:14px 16px 22px;min-width:0;overflow:auto;max-height:calc(100vh - 82
       if(!currentId) renderList(); else { if(allRoutes.indexOf(currentId)<0) renderList(); }
     } else statusEl.textContent=(oldReady?'旧版已载入 · ':'')+(newReady?'新版已载入':'等待舞台载入…');
   });
-  buildHeroes(); countEl.textContent='读取路由中…';
+  buildHeroes(); updateReviewPanel(); countEl.textContent='读取路由中…';
 })();
 </script>
 </body></html>
