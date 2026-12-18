@@ -52,13 +52,13 @@ function water(x,y,w){
  return y>=0&&y<710&&(y<314||y>=446)&&Math.abs(x-1040-55*Math.sin((y-380)/115))<width
 }
 function fuel(x,y,w){
- if(w.country&&(x<0||x>=W||y<0||y>=H))return Country32.field(x,y)>0;
+ if(w.country&&(x<0||x>=W||y<0||y>=H))return Country32.field(x,y)>0||Country32.burnable(x,y);
  if(x<116||x>W-116||y<106||y>H-106||water(x,y,w))return false;
  if(Object.values(w.routes||{}).some(l=>l.some(([a,b])=>(x-a)**2+(y-b)**2<36**2)))return false;
- const field=fieldAt(x,y,w)>0;
- const forest=x>160&&x<845&&y>134&&y<755;
- const meadow=(x>1290&&x<1840&&y<670)||(x>770&&x<1060&&y>650&&y<1050);
- return field||(forest||meadow)&&Math.floor(x/cell)%7!==0&&Math.floor(y/cell)%6!==0
+ if(w.camp&&near(w.camp,{x,y},96))return false;
+ if((w.buildings||[]).some(h=>Math.abs(h.x-x)<142&&Math.abs(h.y-y)<104))return false;
+ // Lawn, meadow, forest floor and wheat all carry fire now; roads, water, camp and houses stay out.
+ return true
 }
 // Layout gets its own random stream. Never consume combat randomness here.
 function layout(w,seed){
@@ -155,8 +155,8 @@ function layout(w,seed){
  // Furlongs of uneven length, with narrow uncultivated seams between strips.
  const scale=w.weather==='昨夜下雨'?.9:w.weather==='旱天'?1.08:1;
  for(const [cx,cy,rx,ry,a] of [[307,1083,175,246,.24],[500,1344,347,173,-.15],[680,1020,155,140,-.39]]){
-  const angle=a+(rnd()-.5)*.2;
-  w.farms.push({cx,cy,rx:rx*scale,ry,co:Math.cos(angle),si:Math.sin(angle),phase:rnd()*6})
+  const angle=a+(rnd()-.5)*.2,grow=1.4;
+  w.farms.push({cx,cy,rx:rx*scale*grow,ry:ry*grow,co:Math.cos(angle),si:Math.sin(angle),phase:rnd()*6})
  }
 }
 function fieldAt(x,y,w){
@@ -354,7 +354,7 @@ function wind(c,x,y,r,angle=0){
  const {world:w,time:t}=c.s;
  for(const f of w.fires)if(near(f,{x,y},r)){
   if(f.kind==='steam')f.end=Math.min(f.end,t+.1);
-  const q=w.fronts.find(z=>z.uid===f.source);if(q)q.dir=Math.round(angle/(Math.PI/2)+4)%4
+  const q=w.fronts.find(z=>z.uid===f.source);if(q)q.dir=Math.round(angle/(Math.PI/4)+8)%8
  }
 }
 function patch(c,x,y,r,kind,origin,delay,duration,source){
@@ -393,7 +393,7 @@ function ignite(c,x,y,r=24,origin='hero',flame='fire'){
  w.fireAt[key]=t+.55;
  if(fuel(a,b,w)){
   if(w.fronts.some(q=>q.left>0&&q.origin===origin&&near(q,{x,y},100)))return;
-  const q={uid:c.uid(),x:a,y:b,origin,flame,left:climate(w,t).rain>.5?5:12,next:t+1.1,dir:Math.floor(c.rand()*4)};
+  const q={uid:c.uid(),x:a,y:b,origin,flame,left:climate(w,t).rain>.5?5:12,next:t+1.1,dir:Math.floor(c.rand()*8)};
   w.fronts.push(q);spreadCell(c,q,a,b)
  }else{
   // Brief scorch outside vegetation, separate from spreading wildfires.
@@ -410,9 +410,9 @@ function propagate(c){
   const roots=w.fires.filter(f=>f.source===q.uid&&f.hit<=t).reverse();
   let added=false;
   for(const f of roots){
-   for(let a=0;a<4;a++){
-    const i=(q.dir+a)%4;
-    if(spreadCell(c,q,f.x+[32,0,-32,0][i],f.y+[0,32,0,-32][i])){added=true;break}
+   for(let a=0;a<8;a++){
+    const i=(q.dir+a)%8;
+    if(spreadCell(c,q,f.x+[32,0,-32,0,32,-32,32,-32][i],f.y+[0,32,0,-32,32,32,-32,-32][i])){added=true;break}
    }
    if(added)break
   }
@@ -696,6 +696,37 @@ function aid(c,dt){
  let count=0;
  for(const z of w.soldiers){
   if(!z.hp)continue;
+  // Monster-style lure steering: guards pull only a bounded subset, never the whole wave.
+  let pulled=0;
+  for(const e of s.enemies)if(live(e)&&small(e)&&!e.boss&&near(z,e,z.state==='home'?255:320)){
+   if(e.guardLure&&e.guardLure!==z.uid&&e.guardLureUntil>t)continue;
+   if(e.lureUntil>t&&e.guardLure!==z.uid)continue;
+   e.guardLure=z.uid;e.guardLureUntil=t+.35;e.lureX=z.x;e.lureY=z.y;e.lureUntil=Math.max(e.lureUntil||0,t+.3);
+   if(++pulled>=1)break
+  }
+  if(z.state==='breakout'){
+   if(t>=z.breakoutUntil||z.hp<=0){
+    z.hp=0;z.state='dead';z.lostAt=t;msg(s,'守军断后 · 已牺牲');c.log('soldierSacrifice',{uid:z.uid,x:z.x,y:z.y});continue
+   }
+   let drag=0;
+   for(const e of s.enemies)if(live(e)&&small(e)&&!e.boss&&near(z,e,380)){
+    if(e.guardLure&&e.guardLure!==z.uid&&e.guardLureUntil>t)continue;
+    if(e.lureUntil>t&&e.guardLure!==z.uid)continue;
+    e.guardLure=z.uid;e.guardLureUntil=t+.45;e.lureX=z.x;e.lureY=z.y;e.lureUntil=t+.45;
+    if(++drag>=3)break
+   }
+   walk(z,z.x+Math.cos(z.breakoutAngle||0)*260,z.y+Math.sin(z.breakoutAngle||0)*260,440,dt);
+   continue
+  }
+  // If surrounded, the guard sacrifices itself outward, dragging a few monsters off the party.
+  let close=0;
+  for(const e of s.enemies)if(live(e)&&small(e)&&!e.boss&&near(z,e,126))close++;
+  const breaking=w.soldiers.some(o=>o!==z&&o.state==='breakout'&&o.hp>0);
+  if(!z.sacrifice&&close>=6&&!breaking){
+   z.sacrifice=true;z.state='breakout';z.breakoutUntil=t+2.2;
+   let ax=z.x-m.x,ay=z.y-m.y;if(!Math.hypot(ax,ay)){ax=Math.cos(z.uid||1);ay=Math.sin(z.uid||1)}
+   z.breakoutAngle=Math.atan2(ay,ax);msg(s,'守军被围 · 牺牲断后');c.log('soldierBreakout',{uid:z.uid,x:z.x,y:z.y,around:close});continue
+  }
   if(z.state==='follow'&&t>=z.until){z.state='return';z.until=t+cap(dist(z,b)/210,2,14)}
   if(z.state==='return'){
    if(t>=z.until||near(z,b,65))arrive(c,z);else walk(z,b.x,b.y,210,dt);

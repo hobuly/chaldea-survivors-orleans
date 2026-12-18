@@ -63,6 +63,7 @@ function bankClear(x,y,r){
 // harvests share the same furrow convention but use different stubble heights.
 const farms=[];
 function parcel(cx,cy,rx,ry,a,phase,crop=1){
+ rx*=1.35;ry*=1.35;
  const co=cos(a),si=sin(a),w=abs(co)*rx+abs(si)*ry+40,h=abs(co)*ry+abs(si)*rx+40;
  farms.push({cx,cy,rx,ry,co,si,w,h,phase,crop})
 }
@@ -362,6 +363,15 @@ function field(x,y){
 function scenery(w,i,j){
  return tile(w,i,j).objects.map(o=>({...o,broken:!!w.felled?.[o.uid]}))
 }
+// Grass/lawn is burnable too: keep tracks, buildings and water out, leave every other open countryside cell to the fire.
+function burnable(x,y){
+ if(wet(x,y))return false;
+ const p=planAt(x,y);if(!p)return false;
+ if(p.roads?.length&&roadGap(x,y,p.roads,24)<=10)return false;
+ if(p.objects?.some(o=>o.type!=='tree'&&(o.x-x)**2+(o.y-y)**2<(o.r+8)**2))return false;
+ if(p.homes?.some(h=>Math.abs(h.x-x)<46&&Math.abs(h.y-y)<38))return false;
+ return true;
+}
 build();
-g.Country32={bounds,points,inside,town,lakes,lakeRow,wet,bankClear,farms,paths,plans,canopy,roadGap,feature,tile,planAt,field,cropAt,scenery};
+g.Country32={bounds,points,inside,town,lakes,lakeRow,wet,bankClear,farms,paths,plans,canopy,roadGap,feature,tile,planAt,field,cropAt,scenery,burnable};
 })(window);

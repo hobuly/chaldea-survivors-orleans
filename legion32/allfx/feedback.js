@@ -163,14 +163,49 @@
       ICON_PTS[name] = def;
     }
   })();
+  var ICON_COLORS_EDGE = '#06101c';
   var ICON_COLORS_K = '#0f1d32';
   var ICON_COLORS_W = '#fef9ea';
+  /* One 2px texel ring around each icon's occupied cells -> readable outline on any tile,
+   * with every corner outside the silhouette left fully transparent (no backing plate). */
+  var ICON_EDGE_PTS = {};
+  (function () {
+    var dirs = [[-1, 0], [1, 0], [0, -1], [0, 1]];
+    for (var name in ICON_PTS) {
+      if (!Object.prototype.hasOwnProperty.call(ICON_PTS, name)) continue;
+      var def = ICON_PTS[name], occupied = {}, edges = {}, parts = [def.k, def.a, def.w], p, j;
+      for (p = 0; p < 3; p++) {
+        for (j = 0; j < parts[p].length; j += 2) occupied[parts[p][j] + ',' + parts[p][j + 1]] = 1;
+      }
+      for (var key in occupied) {
+        if (!Object.prototype.hasOwnProperty.call(occupied, key)) continue;
+        var rc = key.split(','), c = +rc[0], r = +rc[1];
+        for (var d = 0; d < 4; d++) {
+          var nc = c + dirs[d][0], nr = r + dirs[d][1], nk = nc + ',' + nr;
+          if (!occupied[nk]) edges[nk] = [nc, nr];
+        }
+      }
+      var pts = [];
+      for (var e in edges) {
+        if (!Object.prototype.hasOwnProperty.call(edges, e)) continue;
+        pts.push(edges[e][0], edges[e][1]);
+      }
+      ICON_EDGE_PTS[name] = pts;
+    }
+  })();
 
   function drawIcon(ctx, name, x, y, cell, color, alpha) {
     var def = ICON_PTS[name];
     if (!def) return;
     var x0 = Math.round(x), y0 = Math.round(y);
-    var p, j, pts;
+    var p, j, pts, edge = ICON_EDGE_PTS[name];
+    if (edge && edge.length) {
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = ICON_COLORS_EDGE;
+      ctx.beginPath();
+      for (j = 0; j < edge.length; j += 2) ctx.rect(x0 + edge[j] * cell, y0 + edge[j + 1] * cell, cell, cell);
+      ctx.fill();
+    }
     for (p = 0; p < 3; p++) {
       pts = def[p === 0 ? 'k' : p === 1 ? 'a' : 'w'];
       if (!pts || !pts.length) continue;
@@ -183,23 +218,25 @@
     ctx.globalAlpha = 1;
   }
 
-  /* one status slot: 14x14 icon at (left, top), plate + time bar / pips at top+15 */
+  /* one status slot: transparent 14x14 icon (18x18 with its texel outline) at (left, top),
+   * plus a 14x2 time bar / count pips with a 1px dark rim at top+18. No backing plate. */
   function drawSlot(ctx, left, top, icon, color, rem, total, count, low) {
     var timed = rem > 0 && total > 0;
-    ctx.globalAlpha = 0.5;
-    ctx.fillStyle = '#0d1c30';
-    ctx.fillRect(left - 2, top - 2, 18, 22);
-    ctx.globalAlpha = 1;
     drawIcon(ctx, icon, left, top, 2, color, 1);
     if (timed) {
       var w = Math.round(14 * clamp(rem / total, 0, 1));
-      ctx.fillStyle = '#1e3349';
-      ctx.fillRect(left, top + 15, 14, 2);
-      if (w > 0) { ctx.fillStyle = color; ctx.fillRect(left, top + 15, w, 2); }
+      ctx.fillStyle = '#06101c';
+      ctx.fillRect(left - 1, top + 17, 16, 4);
+      ctx.fillStyle = '#24364b';
+      ctx.fillRect(left, top + 18, 14, 2);
+      if (w > 0) { ctx.fillStyle = color; ctx.fillRect(left, top + 18, w, 2); }
     } else if (count > 1) {
-      var n = Math.min(count, 4);
+      var n = Math.min(count, 4), k;
+      /* dark rims first so adjacent pips merge into one crisp rail */
+      ctx.fillStyle = '#06101c';
+      for (k = 0; k < n; k++) ctx.fillRect(left + k * 4 - 1, top + 17, 4, 4);
       ctx.fillStyle = color;
-      for (var k = 0; k < n; k++) ctx.fillRect(left + k * 3, top + 15, 2, 2);
+      for (k = 0; k < n; k++) ctx.fillRect(left + k * 4, top + 18, 2, 2);
     }
     void low;
   }
@@ -589,6 +626,43 @@
     return slotN;
   }
 
+  /* Topmost pixel each hero can draw, in world px above the feet, from the read-only sprite
+   * frame tables (CS.frames23 + corrected CS.frames26). Cached once per defId.
+   * Current values: artoria 111, alter 113, castoria 133, elizabeth 120, jeanne 145,
+   * kiyohime 113, marie 125, medusa 143, jalter 154. */
+  var HERO_TOP_CACHE = {};
+  function heroDrawnTop(id) {
+    if (Object.prototype.hasOwnProperty.call(HERO_TOP_CACHE, id)) return HERO_TOP_CACHE[id];
+    var top = 0, found = false;
+    if (root.CS && id) {
+      var tables = [root.CS.frames23 && root.CS.frames23[id], root.CS.frames26 && root.CS.frames26[id]];
+      for (var t = 0; t < tables.length; t++) {
+        var db = tables[t];
+        if (!db) continue;
+        for (var tag in db) {
+          if (!Object.prototype.hasOwnProperty.call(db, tag)) continue;
+          var frames = db[tag];
+          if (!frames || !frames.length) continue;
+          for (var i = 0; i < frames.length; i++) {
+            var fr = frames[i];
+            if (fr && isNum(fr[5])) { var y = fr[5]; if (y > top) { top = y; found = true; } }
+          }
+        }
+      }
+    }
+    if (!found) top = 120;
+    HERO_TOP_CACHE[id] = top;
+    return top;
+  }
+
+  /* Lowest anchor that clears every drawn frame: slot bottom is origin+21, so top+29 leaves
+   * 8 world px of air. Cap at the old fixed 176 so no hero's row moves upward; Jalter (top 154)
+   * stays at 176 with 1 world px of air above her tallest frame, while Artoria drops from
+   * 176 to 140 (36 px closer to the character). */
+  function heroBuffLift(m) {
+    return Math.min(176, Math.max(136, Math.round(heroDrawnTop(m && m.defId)) + 29));
+  }
+
   function drawHeroStatus(ctx, s, now, low, env) {
     var party = s.party || [];
     var want = low ? cfg.caps.heroIconsLow : cfg.caps.heroIconsNormal;
@@ -597,12 +671,12 @@
       if (!m || !isNum(m.x + m.y) || !visible(env, m.x, m.y - 150, 190)) continue;
       var n = collectHeroStatus(m, now, want);
       if (!n) continue;
-      var total = n * 17 - 3;
-      var x0 = Math.round(m.x - total / 2);
-      var top = Math.round(m.y - 176);
+      var SLOT_PITCH = 20;
+      var x0 = Math.round(m.x - (n - 1) * (SLOT_PITCH / 2)) - 7;
+      var top = Math.round(m.y - heroBuffLift(m));
       for (var i = 0; i < n; i++) {
         var z = SLOTS[i];
-        drawSlot(ctx, x0 + i * 17, top, z.icon, z.color, z.rem, z.total, z.count, low);
+        drawSlot(ctx, x0 + i * SLOT_PITCH, top, z.icon, z.color, z.rem, z.total, z.count, low);
       }
       last.heroIcons += n;
     }
@@ -704,11 +778,23 @@
       if (!rec.held) { rec.held = document.createElement('canvas'); rec.hctx = rec.held.getContext('2d'); }
     } catch (err) { return false; }
     if (!rec.bctx || !rec.hctx) return false;
-    if (rec.buf.width !== w) rec.buf.width = w;
-    if (rec.buf.height !== h) rec.buf.height = h;
-    if (rec.held.width !== w) rec.held.width = w;
-    if (rec.held.height !== h) rec.held.height = h;
+    fitBuffer(rec.buf, rec.bctx, w, h);
+    fitBuffer(rec.held, rec.hctx, w, h);
     return true;
+  }
+
+  /* Resize + wipe an offscreen buffer only when its dimensions change. Per-frame copies keep
+   * their own clearRect before drawing, so an unchanged held frame is never erased here. */
+  function fitBuffer(canvas, bctx, w, h) {
+    var changed = canvas.width !== w || canvas.height !== h;
+    if (canvas.width !== w) canvas.width = w;
+    if (canvas.height !== h) canvas.height = h;
+    if (changed) {
+      bctx.setTransform(1, 0, 0, 1, 0, 0);
+      bctx.globalAlpha = 1;
+      bctx.globalCompositeOperation = 'source-over';
+      bctx.clearRect(0, 0, w, h);
+    }
   }
 
   function latestTrigger(rec, now, keyName, minAmp, s) {

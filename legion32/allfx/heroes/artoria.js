@@ -1,16 +1,19 @@
-/* V32 AllFX hero module — artoria (蓝 Saber) — R2 render-only rework.
+/* V32 AllFX hero module — artoria (蓝 Saber) — V4 FGO NP pass, pure render.
  * Contract: registers on global AllFX at load. Pure visual: reads fx only, never writes state/fx,
  * no Math.random / Date / performance.now, no DOM/network, ctx save/restore paired.
  * Route set:
  *   artoria.light.fan130  -> direct window.SaberDSH.draw(ctx, fx, u, low) (approved A3, untouched)
- *   artoria.light.beamNp  -> Excalibur-class NP beam: braided streams, breaks, runes, hatch, white-hot head
- *   artoria.light.lineWide / lineThin -> light cut, residual path (w29 long life), thin rays
+ *   artoria.light.npWindup -> Excalibur release telegraph: gold ground seal, charging sword, motes, plate
+ *   artoria.light.beamNp  -> GOLD Excalibur NP: white-gold release, broad gold sheath, white core,
+ *                            sword-point head, runes, ground dust, embers, broken tail + NP nameplate
+ *   artoria.light.lineWide / lineThin -> skill light cut, gold NP residual path (w29 long life), thin rays
  *   artoria.light.ring    -> asymmetric impact arc burst (not concentric rings)
  *   artoria.wind.fan / wind.line / wind.ring -> wind-king braided blades / cyclone arms / wind hold
  *   artoria.wish.area     -> small wish star marker (r27, 5s)
  *   artoria.light.fanTau is intentionally NOT registered (handed back to stock, see report).
- * Layers stay inside the real geometry: radius <= floor(0.955R/2)*2 for fans, beams inside fx.width,
- * rings inside fx.radius. Only dust/star tips exceed by a few px.
+ * A3 melee fan and all non-NP energy colors stay untouched. NP nameplate: EXCALIBUR / 誓约胜利之剑.
+ * NP main shape may exceed the hit width only for its release flash, nameplate and a few embers;
+ * skill/basic layers stay inside their real geometry.
  */
 (function (root) {
   'use strict';
@@ -154,7 +157,536 @@
   }
 
   /* ================================================================
-   * 1. LIGHT / WIND LINE ENGINE (cuts, NP beam, residual ray)
+   * 0. EXCALIBUR NP KIT — gold release, five-beat arc, pure render.
+   *    windup seal + charge sword -> release flash -> broad gold beam
+   *    -> ground burst / embers -> rune rail afterglow. No blue in NP.
+   * ================================================================ */
+  var NP_GOLD = {
+    ink: '#452407', deep: '#783d09', body: '#b97618', gold: '#eab238', bright: '#ffd45c',
+    edge: '#ffe79c', halo: '#fff1b2', white: '#fffbe8', core: '#ffffff', accent: '#fff0b0'
+  };
+  /* SaberLine palette adapter for the 103px back-sweep emitted only by the NP. */
+  var NP_LINE = {
+    deep: NP_GOLD.deep, ink: NP_GOLD.ink, body: NP_GOLD.body, body2: NP_GOLD.gold,
+    edge: NP_GOLD.edge, edgeHi: NP_GOLD.white, halo: NP_GOLD.halo, core: NP_GOLD.core,
+    accent: NP_GOLD.gold, accentHi: NP_GOLD.bright
+  };
+  var NP_SPEC = {
+    en: 'EXCALIBUR', sub: '誓约胜利之剑  ·  ARTORIA PENDRAGON',
+    gold: '#ffd45f', pale: '#fff3bf', name: 'artoria', np: 'Excalibur'
+  };
+
+  function fillDiamond(ctx, x, y, rx, ry, color, alpha) {
+    if (alpha <= 0.004 || rx <= 0.2) return;
+    ctx.beginPath();
+    ctx.moveTo(snap(x), snap(y - ry));
+    ctx.lineTo(snap(x + rx), snap(y));
+    ctx.lineTo(snap(x), snap(y + ry));
+    ctx.lineTo(snap(x - rx), snap(y));
+    ctx.closePath();
+    ctx.fillStyle = color; ctx.globalAlpha = clamp(alpha, 0, 1); ctx.fill();
+  }
+
+  function runePx(ctx, fr, d, off, size, kind, color, alpha) {
+    if (alpha <= 0.004) return;
+    var cx = fr.ux * d + fr.nx * off, cy = fr.uy * d + fr.ny * off;
+    var ax = fr.ux, ay = fr.uy, bx = fr.nx, by = fr.ny, p1, p2, p3, p4, i;
+    function Q(pu, pv) { return [cx + ax * pu + bx * pv, cy + ay * pu + by * pv]; }
+    if (kind === 0) {
+      p1 = Q(size, 0); p2 = Q(0, size * 0.55); p3 = Q(-size, 0); p4 = Q(0, -size * 0.55);
+      linePx(ctx, p1[0], p1[1], p2[0], p2[1], color, alpha, 2);
+      linePx(ctx, p2[0], p2[1], p3[0], p3[1], color, alpha, 2);
+      linePx(ctx, p3[0], p3[1], p4[0], p4[1], color, alpha, 2);
+      linePx(ctx, p4[0], p4[1], p1[0], p1[1], color, alpha, 2);
+    } else if (kind === 1) {
+      for (i = 0; i < 2; i++) {
+        p1 = Q(-size * 0.6 + i * size * 0.7, -size * 0.55); p2 = Q(-size * 0.1 + i * size * 0.7, 0);
+        p3 = Q(-size * 0.6 + i * size * 0.7, size * 0.55);
+        linePx(ctx, p1[0], p1[1], p2[0], p2[1], color, alpha, 2);
+        linePx(ctx, p2[0], p2[1], p3[0], p3[1], color, alpha, 2);
+      }
+    } else {
+      p1 = Q(0, -size); p2 = Q(0, size); linePx(ctx, p1[0], p1[1], p2[0], p2[1], color, alpha, 2);
+      p1 = Q(-size * 0.5, -size * 0.35); p2 = Q(size * 0.5, -size * 0.35); linePx(ctx, p1[0], p1[1], p2[0], p2[1], color, alpha, 2);
+      p1 = Q(-size * 0.42, size * 0.4); p2 = Q(size * 0.42, size * 0.42); linePx(ctx, p1[0], p1[1], p2[0], p2[1], color, alpha, 2);
+    }
+  }
+
+  /* One plate style for the whole cast: 1024-space top-centre, fixed y, same type stack. */
+  function plateText(ctx, text, cx, y, spacing) {
+    var chars = String(text).split(''), i, ws = [], total = 0, w;
+    for (i = 0; i < chars.length; i++) {
+      w = (ctx.measureText ? ctx.measureText(chars[i]).width : 10);
+      ws.push(w); total += w + (i ? spacing : 0);
+    }
+    var x = cx - total / 2;
+    ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+    for (i = 0; i < chars.length; i++) { ctx.fillText(chars[i], x, y); x += ws[i] + spacing; }
+  }
+  function drawNpPlate(ctx, spec, alpha, low) {
+    if (!ctx || alpha <= 0.004 || typeof ctx.fillText !== 'function') return;
+    var cw = (ctx.canvas && +ctx.canvas.width) || 1024, ch = (ctx.canvas && +ctx.canvas.height) || 576;
+    var w = Math.min(456, cw - 72), h = 64, x = Math.round((cw - w) / 2), y = Math.round(ch * 0.085);
+    var cx = x + w / 2, cy = y + h / 2;
+    ctx.save();
+    if (ctx.setTransform) ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalCompositeOperation = 'source-over'; ctx.setLineDash([]); ctx.globalAlpha = clamp(alpha, 0, 1);
+    ctx.fillStyle = 'rgba(10, 9, 10, 0.84)';
+    ctx.beginPath();
+    ctx.moveTo(x + 16, y); ctx.lineTo(x + w - 16, y); ctx.lineTo(x + w, y + 16);
+    ctx.lineTo(x + w, y + h - 16); ctx.lineTo(x + w - 16, y + h); ctx.lineTo(x + 16, y + h);
+    ctx.lineTo(x, y + h - 16); ctx.lineTo(x, y + 16); ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = spec.gold; ctx.lineWidth = 2; ctx.beginPath();
+    ctx.moveTo(x + 18, y + 2); ctx.lineTo(x + w - 18, y + 2);
+    ctx.moveTo(x + 18, y + h - 2); ctx.lineTo(x + w - 18, y + h - 2);
+    ctx.moveTo(x + 4, y + 18); ctx.lineTo(x + 4, y + h - 18);
+    ctx.moveTo(x + w - 4, y + 18); ctx.lineTo(x + w - 4, y + h - 18);
+    ctx.stroke();
+    ctx.globalAlpha = 0.72 * alpha; ctx.strokeStyle = spec.pale; ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(x + 26, y + 8); ctx.lineTo(x + w - 26, y + 8);
+    ctx.moveTo(x + 26, y + h - 8); ctx.lineTo(x + w - 26, y + h - 8);
+    ctx.stroke();
+    ctx.globalAlpha = alpha;
+    /* left seal diamond + tiny blade notch; right diamond mirrors it */
+    fillDiamond(ctx, x + 32, cy, 11, 11, spec.gold, 0.95);
+    fillDiamond(ctx, x + 32, cy, 5.5, 12, spec.pale, 0.95);
+    fillDiamond(ctx, x + 32, cy, 2.5, 5, '#ffffff', 1);
+    fillDiamond(ctx, x + w - 32, cy, 7, 7, spec.gold, 0.82);
+    fillDiamond(ctx, x + w - 32, cy, 2.5, 2.5, '#ffffff', 0.95);
+    ctx.fillStyle = spec.pale; ctx.globalAlpha = alpha;
+    ctx.font = '700 ' + (String(spec.en).length > 13 ? 20 : 24) + 'px Georgia, "Times New Roman", serif';
+    plateText(ctx, spec.en, cx, y + 25, 3.0);
+    ctx.fillStyle = spec.gold;
+    ctx.font = '600 12px "Microsoft YaHei", "Yu Gothic", "Noto Sans SC", sans-serif';
+    plateText(ctx, spec.sub, cx, y + 46, 1.1);
+    /* hot centre pin marks top and bottom */
+    fillDiamond(ctx, cx, y + 2, 4, 4, spec.gold, 0.96);
+    fillDiamond(ctx, cx, y + h - 2, 3, 3, spec.gold, 0.90);
+    ctx.restore();
+  }
+
+  /* Vertical sword, point planted at yTip, grip up. Shared by windup and NP afterimage. */
+  function drawGoldSword(ctx, x, yTip, len, alpha, low, pal) {
+    if (alpha <= 0.004 || !(len > 12)) return;
+    var bw = clamp(len * 0.062, 4, 15), guardY = yTip - len * 0.70;
+    var bladeLen = len * 0.70, gw = clamp(len * 0.185, 13, 40), gh = Math.max(4, len * 0.034);
+    var gripW = clamp(len * 0.040, 3, 9), topY = guardY - len * 0.24;
+    var shoulder = guardY, midY = yTip - bladeLen * 0.24;
+    /* aura echo behind the blade (low: one echo, normal: two) */
+    var echo = low ? 1 : 2, e, ew;
+    for (e = 0; e < echo; e++) {
+      ew = bw + 7 + e * 6;
+      fillPoly(ctx, [[x - ew, shoulder - e * 3], [x - ew * 0.92, midY], [x, yTip + 8 + e * 4],
+        [x + ew * 0.92, midY], [x + ew, shoulder - e * 3], [x + bw * 0.50, shoulder - 4],
+        [x - bw * 0.50, shoulder - 4]], e === 0 ? pal.halo : pal.bright, (e ? 0.18 : 0.26) * alpha);
+    }
+    /* dark ink underpainting: keeps the sword legible on bright wheat / grass */
+    fillPoly(ctx, [[x - bw - 2, shoulder - 2], [x - bw - 2, midY], [x, yTip + 4],
+      [x + bw + 2, midY], [x + bw + 2, shoulder - 2], [x + bw + 2, shoulder + 2],
+      [x - bw - 2, shoulder + 2]], pal.ink, 0.94 * alpha);
+    /* blade gold field, white inner edge, hot ridge */
+    fillPoly(ctx, [[x - bw, shoulder], [x - bw, midY], [x, yTip], [x + bw, midY], [x + bw, shoulder]],
+      pal.gold, 0.98 * alpha);
+    fillPoly(ctx, [[x - bw * 0.64, shoulder], [x - bw * 0.62, midY + 4], [x, yTip - 4],
+      [x + bw * 0.62, midY + 4], [x + bw * 0.64, shoulder]], pal.white, 0.92 * alpha);
+    linePx(ctx, x, shoulder + 2, x, yTip - 5, pal.core, 0.95 * alpha, 2);
+    /* guard: flared wing bar, with dark underlay and gold crest */
+    fillPoly(ctx, [[x - gw - 3, guardY], [x - gw * 0.66 - 2, guardY - gh - 3], [x + gw * 0.66 + 2, guardY - gh - 3],
+      [x + gw + 3, guardY], [x + gw * 0.60 + 2, guardY + gh + 3], [x - gw * 0.60 - 2, guardY + gh + 3]], pal.ink, 0.92 * alpha);
+    fillPoly(ctx, [[x - gw, guardY], [x - gw * 0.64, guardY - gh], [x, guardY - gh * 0.72],
+      [x + gw * 0.64, guardY - gh], [x + gw, guardY], [x + gw * 0.60, guardY + gh * 0.82],
+      [x, guardY + gh * 0.54], [x - gw * 0.60, guardY + gh * 0.82]], pal.gold, 0.98 * alpha);
+    fillPoly(ctx, [[x - gw * 0.72, guardY], [x, guardY - gh * 0.34], [x + gw * 0.72, guardY],
+      [x, guardY + gh * 0.36]], pal.halo, 0.95 * alpha);
+    fillDiamond(ctx, x, guardY, Math.max(3.5, gw * 0.17), Math.max(4.5, gh * 1.2), pal.core, 0.98 * alpha);
+    /* grip and pommel */
+    fillPoly(ctx, [[x - gripW - 1, topY - 2], [x + gripW + 1, topY - 2], [x + gripW + 1, guardY - gh],
+      [x - gripW - 1, guardY - gh]], pal.ink, 0.90 * alpha);
+    fillPoly(ctx, [[x - gripW, topY], [x + gripW, topY], [x + gripW, guardY - gh], [x - gripW, guardY - gh]], pal.body, 0.95 * alpha);
+    for (e = 0; e < 3; e++) {
+      var gy = topY + (guardY - gh - topY) * (e + 0.5) / 3;
+      linePx(ctx, x - gripW, gy, x + gripW, gy - 2, pal.halo, 0.82 * alpha, 2);
+    }
+    fillDiamond(ctx, x, topY - 1, gripW + 3, Math.max(5, len * 0.034), pal.gold, 0.96 * alpha);
+    fillDiamond(ctx, x, topY - 1, Math.max(2, gripW), Math.max(2.5, len * 0.018), pal.core, 0.95 * alpha);
+    /* rune diamonds riding the fuller (low keeps two, normal four) */
+    var nr = low ? 1 : 4, ri;
+    for (ri = 0; ri < nr; ri++) {
+      var ry = shoulder - (shoulder - midY) * (0.16 + 0.17 * ri);
+      fillDiamond(ctx, x + (ri % 2 ? bw * 0.42 : -bw * 0.42), ry, 2.6, 4.4, ri % 2 ? pal.white : pal.halo, 0.82 * alpha);
+    }
+    /* released shards around the guard (low drops these) */
+    if (!low) {
+      for (ri = 0; ri < 4; ri++) {
+        var da = (ri < 2 ? -1 : 1) * (0.32 + 0.2 * (ri % 2));
+        var dx = x + Math.sin(da) * (gw + 8 + 4 * ri), dy = guardY - 12 - 7 * ri;
+        fillDiamond(ctx, dx, dy, 2.5, 5, ri % 2 ? pal.halo : pal.white, 0.78 * alpha);
+      }
+    }
+  }
+
+  /* Flattened ground seal: concentric broken bands, radial spokes, rune diamonds. */
+  function drawGroundSeal(ctx, R, rot, alpha, low, pal, seed, spokeN) {
+    if (alpha <= 0.004 || !(R > 8)) return;
+    ctx.save();
+    ctx.scale(1, 0.43);
+    function band(rad, th, col, a, brk, gap) {
+      var env = { aBase: rot, s: 1, arc: TAU, R: rad, outer: function () { return rad; }, thick: function () { return th; } };
+      var segs = arcSplit(0, 1, brk, gap), i;
+      for (i = 0; i < segs.length; i++) {
+        polarRibbon(ctx, env, segs[i][0], segs[i][1], function () { return 0.10; }, function () { return 0.90; }, col, a);
+      }
+    }
+    band(R, 8, pal.ink, 0.72 * alpha, [0.25, 0.5, 0.75], 0.018);
+    band(R, 4.2, pal.gold, 0.94 * alpha, [0.25, 0.5, 0.75], 0.021);
+    if (!low) band(R, 2, pal.halo, 0.82 * alpha, [0.34, 0.68], 0.028);
+    band(R * 0.69, 3.2, pal.body, 0.74 * alpha, [0.2, 0.45, 0.7, 0.9], 0.020);
+    var n = low ? Math.min(4, spokeN || 4) : (spokeN || 8), i;
+    for (i = 0; i < n; i++) {
+      var an = rot + 0.20 + i * TAU / n, r0 = R * 0.76, r1 = R * 0.89;
+      linePx(ctx, Math.cos(an) * r0, Math.sin(an) * r0, Math.cos(an) * r1, Math.sin(an) * r1,
+        i % 3 === 0 ? pal.halo : pal.gold, 0.70 * alpha, 2);
+      fillDiamond(ctx, Math.cos(an + PI / n) * R * 0.50, Math.sin(an + PI / n) * R * 0.50, 5, 5,
+        i % 2 ? pal.halo : pal.white, 0.80 * alpha);
+    }
+    /* faint fan of inner spokes toward the axis */
+    if (!low) {
+      for (i = 0; i < 6; i++) {
+        var sn = rot + i * TAU / 6 + 0.1;
+        linePx(ctx, Math.cos(sn) * R * 0.29, Math.sin(sn) * R * 0.29, Math.cos(sn) * R * 0.64, Math.sin(sn) * R * 0.64,
+          pal.body, 0.38 * alpha, 2);
+      }
+    }
+    ctx.restore();
+    /* core compass: diamond under-stroke stays flattened */
+    var pts = [], k;
+    for (k = 0; k < 8; k++) {
+      var a2 = rot + k * TAU / 8, rr = (k % 2 === 0 ? R * 0.33 : R * 0.14);
+      pts.push([Math.cos(a2) * rr, Math.sin(a2) * rr * 0.43]);
+    }
+    fillPoly(ctx, pts, pal.halo, (low ? 0.22 : 0.30) * alpha);
+  }
+
+  /* 1) NP windup: the small width-6 light ray is the cast's telegraph fx.
+   *    Draw the real seal, charge sword, converging motes and a wind pressure
+   *    collar. Plate enters here and stays continuous into the beam frame. */
+  function drawExcaliburWindup(ctx, fx, u, low) {
+    var fr = lineFrame(fx), aid = fx.actionId | 0;
+    var appear = smooth(0.0, 0.16, u), charge = smooth(0.14, 0.86, u), endFade = 1 - smooth(0.955, 1, u);
+    var life = clamp(0.35 + 0.65 * appear, 0, 1) * endFade;
+    if (life <= 0.004) return;
+    var R = 50 + 16 * easeOut(clamp(u / 0.72, 0, 1));
+    centerSnap(ctx, fx);
+    /* ground seal and converging wind arcs */
+    drawGroundSeal(ctx, R, 0.22 + u * 1.7, 0.96 * life, low, NP_GOLD, aid, 8);
+    var rings = low ? 2 : 3, ri, q, rad, a0, a1;
+    for (ri = 0; ri < rings; ri++) {
+      q = clamp(u * 1.15 - ri * 0.13, 0, 1);
+      if (q <= 0.02) continue;
+      rad = R * (2.05 - 1.15 * easeOut(q));
+      ctx.save(); ctx.scale(1, 0.43);
+      for (var s2 = 0; s2 < 2; s2++) {
+        a0 = 0.4 + ri * 1.3 + s2 * 2.4 + u * 1.2; a1 = a0 + 0.95 - 0.34 * q;
+        var envG = { aBase: a0, s: 1, arc: 1.4, R: rad, outer: function () { return rad; }, thick: function () { return 5; } };
+        polarRibbon(ctx, envG, 0.02, 0.98, function () { return 0.1; }, function () { return 0.9; }, s2 ? NP_GOLD.halo : NP_GOLD.bright, 0.55 * life * (1 - 0.42 * q));
+      }
+      ctx.restore();
+    }
+    /* central uplift: aura rays fanned up behind the hero */
+    var rays = low ? 4 : 9, j, ra, rl;
+    for (j = 0; j < rays; j++) {
+      ra = -PI * 0.5 + (j - (rays - 1) / 2) * 0.19 + 0.035 * Math.sin(j * 2.1 + aid);
+      rl = (34 + 46 * charge) * (0.55 + 0.45 * hash(aid + j, 91));
+      linePx(ctx, Math.cos(ra) * 10, -44 + Math.sin(ra) * 10, Math.cos(ra) * (18 + rl), -44 + Math.sin(ra) * (18 + rl),
+        j % 3 === 0 ? NP_GOLD.white : (j % 2 ? NP_GOLD.bright : NP_GOLD.halo), (0.30 + 0.28 * charge) * life, 2);
+    }
+    /* charge column: narrow gold-white shaft hugging the hero */
+    var chW = (low ? 8 : 11) + 8 * charge, chH = 30 + 102 * charge;
+    fillPoly(ctx, [[-chW - 5, 0], [-chW - 3, -chH + 8], [0, -chH - 8], [chW + 3, -chH + 8], [chW + 5, 0],
+      [chW * 0.45, 6], [-chW * 0.45, 6]], NP_GOLD.deep, 0.56 * life);
+    fillPoly(ctx, [[-chW, 0], [-chW * 0.78, -chH + 8], [0, -chH], [chW * 0.78, -chH + 8], [chW, 0]],
+      NP_GOLD.bright, 0.76 * life);
+    fillPoly(ctx, [[-chW * 0.36, 0], [-chW * 0.25, -chH + 16], [0, -chH + 5], [chW * 0.25, -chH + 16], [chW * 0.36, 0]],
+      NP_GOLD.core, (0.72 + 0.2 * charge) * life);
+    /* Excalibur grows beside the caster; always visible once charged */
+    drawGoldSword(ctx, 36, 2, 66 + 92 * charge, (0.86 + 0.14 * charge) * life, low, NP_GOLD);
+    /* charging motes streak inward */
+    var nm = low ? 4 : 16, m, h1, h2, ph, aa, dd, mx, my, tail;
+    for (m = 0; m < nm; m++) {
+      h1 = hash(aid + m, 131); h2 = hash(aid + m, 139);
+      ph = frac(u * (1.25 + 0.55 * h2) + h1);
+      dd = 124 * (1 - 0.82 * ph) * (0.72 + 0.36 * h2);
+      aa = h1 * TAU + 0.35 * Math.sin(u * 7 + m);
+      mx = Math.cos(aa) * dd; my = Math.sin(aa) * dd * 0.43 - 8 - 24 * ph * h2;
+      tail = 8 + 16 * h2;
+      linePx(ctx, mx + Math.cos(aa) * tail, my + Math.sin(aa) * tail * 0.43, mx, my,
+        m % 3 === 0 ? NP_GOLD.core : (m % 2 ? NP_GOLD.bright : NP_GOLD.halo), (0.40 + 0.42 * charge) * (0.25 + 0.75 * Math.sin(PI * ph)) * life, 2);
+      px(ctx, mx, my, m < 2 ? 4 : 2, m % 4 === 0 ? NP_GOLD.white : NP_GOLD.gold, (0.62 + 0.28 * charge) * life);
+    }
+    /* narrow forward pressure blade down the aim line (geometry stays on-axis) */
+    var fL = Math.min(fr.L, 300) * (0.16 + 0.22 * charge);
+    fillPoly(ctx, [[0, -5], [fL * 0.70, -10 - 4 * charge], [fL, 0], [fL * 0.70, 10 + 4 * charge], [0, 5]],
+      NP_GOLD.halo, 0.20 * life);
+    linePx(ctx, 10, 0, fL, 0, NP_GOLD.core, 0.68 * life, 2);
+    /* last-frames ring collapse into the beam origin */
+    if (u > 0.70) {
+      var kc = smooth(0.70, 1.0, u);
+      var cr = R * (1.25 - 0.85 * kc);
+      ctx.save(); ctx.scale(1, 0.43);
+      var envC = { aBase: 0.1 + u * 2, s: 1, arc: TAU, R: cr, outer: function () { return cr; }, thick: function () { return 8; } };
+      var segC = arcSplit(0, 1, [0.3, 0.62, 0.86], 0.024);
+      for (j = 0; j < segC.length; j++) polarRibbon(ctx, envC, segC[j][0], segC[j][1], function () { return 0.2; }, function () { return 0.8; }, j % 2 ? NP_GOLD.halo : NP_GOLD.core, (0.55 + 0.35 * kc) * life);
+      ctx.restore();
+    }
+    ctx.restore();
+    /* nameplate is fully up before the release flash takes over */
+    drawNpPlate(ctx, NP_SPEC, smooth(0.34, 0.52, u), low);
+  }
+
+  /* 2) Excalibur NP beam: white-gold release, fat gold sheath, white-hot core,
+   *    sword-like spearhead, runes, ground burst, rising embers, broken tail. */
+  function drawExcaliburNp(ctx, fx, u, low) {
+    var fr = lineFrame(fx), L = fr.L, aid = fx.actionId | 0;
+    var w = num(fx.width, 231); if (!(w > 80)) w = 231;
+    var H = w * 0.5;
+    var headT = 0.56 + 0.44 * easeOut(u / 0.22);
+    var tailT = 0.20 * Math.pow(smooth(0.24, 0.88, u), 1.55);
+    if (tailT > headT - 0.06) tailT = headT - 0.06;
+    var spanT = headT - tailT;
+    var endFade = 1 - smooth(0.984, 1, u);
+    var life = (1 - 0.90 * smooth(0.62, 0.995, u)) * endFade;
+    if (spanT <= 0.002 || life <= 0.004) { drawNpPlate(ctx, NP_SPEC, 1 - smooth(0.72, 0.90, u), low); return; }
+    var gap = 0.010 + 0.052 * smooth(0.42, 0.96, u);
+    var flash = 1 - smooth(0.12, 0.44, u);
+    centerSnap(ctx, fx);
+    function P(d, off) { return [fr.ux * d + fr.nx * off, fr.uy * d + fr.ny * off]; }
+    function q2p(q) { return clamp((q - tailT) / spanT, 0, 1); }
+    function qOf(p) { return tailT + spanT * clamp(p, 0, 1); }
+    function shapeAt(p) {
+      p = clamp(p, 0, 1);
+      return (0.20 + 0.80 * smooth(0.00, 0.52, p)) * (1 - 0.62 * smooth(0.60, 1.00, p));
+    }
+    function centerOff(p) { return Math.sin(p * 5.0 + 0.8) * H * 0.045 * (0.25 + 0.75 * p); }
+    function ribbonPiece(qa, qb, halfK, centerK, color, alpha, gn, seed, ampFn) {
+      if (alpha <= 0.004 || qb <= qa + 0.0014) return;
+      var n = Math.max(2, Math.min(76, Math.ceil((qb - qa) * L / 7)));
+      var up = [], dn = [], i, q, p, d, off, half, o, x, y, amp, lt, tL, tR, cap;
+      tL = 0.08 + 0.10 * hash(seed, 71); tR = 0.10 + 0.13 * hash(seed, 73);
+      for (i = 0; i <= n; i++) {
+        q = qa + (qb - qa) * i / n; p = q2p(q); d = q * L; lt = i / n;
+        cap = 0.12 + 0.88 * smooth(0, tL, lt) * (1 - smooth(1 - tR, 1, lt));
+        off = H * centerK + centerOff(p);
+        amp = ampFn ? ampFn(p) : 1;
+        half = Math.max(0.8, H * halfK * shapeAt(p) * (1 + 0.05 * Math.sin(p * 9.7 + seed * 0.4)) * amp * cap);
+        x = fr.ux * d + fr.nx * off; y = fr.uy * d + fr.ny * off;
+        o = gn ? (hash(seed + i, 13) - 0.5) * 3.2 : 0;
+        up.push([snap(x + fr.nx * (half + o)), snap(y + fr.ny * (half + o))]);
+        o = gn ? (hash(seed + i, 17) - 0.5) * 3.2 : 0;
+        dn.push([snap(x - fr.nx * (half + o)), snap(y - fr.ny * (half + o))]);
+      }
+      fillPoly(ctx, up.concat(dn.reverse()), color, alpha);
+    }
+    function segs(q0, q1, breaks, mul) {
+      return arcSplit(tailT + spanT * q0, tailT + spanT * q1, breaks, gap * spanT * 0.5 * (mul || 1));
+    }
+
+    /* --- late-stage ground dust / scorch halo at the origin --- */
+    if (u > 0.36) {
+      var gk = smooth(0.36, 1.3, u), gr = 44 + 92 * gk;
+      drawGroundSeal(ctx, gr, 0.2 + u * 0.8, 0.20 * (1 - 1.0 * smooth(0.85, 1.0, u)), low, NP_GOLD, aid, 4);
+    }
+
+    /* --- release crescent slash centred on the aim axis --- */
+    if (u < 0.46) {
+      var slG = clamp(u / 0.46, 0, 1), slR = H * 0.66 + 62 * easeOut(slG), slEnv = {
+        aBase: fr.ang - 1.30, s: 1, arc: 2.60, R: Math.min(slR, 190),
+        outer: function () { return Math.min(slR, 190); },
+        thick: function (f) { return clamp(H * 0.34, 14, 58) * (0.32 + 0.68 * Math.sin(PI * clamp(f, 0.02, 0.98))); }
+      };
+      var slS = arcSplit(0.02, 0.98, [0.32, 0.66], 0.028 + 0.04 * slG);
+      for (var si = 0; si < slS.length; si++) {
+        polarRibbon(ctx, slEnv, slS[si][0], slS[si][1], function () { return 0.0; }, function () { return 0.92; }, NP_GOLD.deep, 0.64 * (1 - 0.45 * slG) * life);
+        polarRibbon(ctx, slEnv, slS[si][0] + 0.01, slS[si][1] - 0.01, function () { return 0.14; }, function () { return 0.72; }, NP_GOLD.bright, 0.88 * (1 - 0.45 * slG) * life);
+        polarRibbon(ctx, slEnv, slS[si][0] + 0.02, slS[si][1] - 0.02, function () { return 0.30; }, function () { return 0.48; }, NP_GOLD.white, 0.90 * (1 - 0.35 * slG) * life);
+      }
+    }
+
+    /* --- release flash / shock rings at the hero (screen-centre readable) --- */
+    if (flash > 0.004) {
+      var frx = 32 + 118 * easeOut(clamp(u / 0.34, 0, 1)), fry = 0.43;
+      ctx.save(); ctx.scale(1, fry);
+      var flashRings = low ? 1 : 2, fi;
+      for (fi = 0; fi < flashRings; fi++) {
+        var rr = frx * (1 - fi * 0.24), envF = { aBase: 0.25 + fi * 1.7 + u * 1.5, s: 1, arc: TAU, R: rr,
+          outer: function () { return rr; }, thick: function () { return fi ? 3.5 : 7.0; } };
+        var segF = arcSplit(0, 1, [0.28, 0.56, 0.82], 0.020 + 0.03 * smooth(0.1, 0.4, u));
+        for (var fj = 0; fj < segF.length; fj++) {
+          polarRibbon(ctx, envF, segF[fj][0], segF[fj][1], function () { return 0.1; }, function () { return 0.85; },
+            fi ? NP_GOLD.white : NP_GOLD.bright, (fi ? 0.66 : 0.86) * flash * (low ? 0.72 : 1));
+        }
+      }
+      ctx.restore();
+      /* white-hot centre star, backed by gold cross blades */
+      var cs = (low ? 20 : 28) + 24 * (1 - smooth(0.0, 0.30, u));
+      var cr2 = cs * 1.7, cp = [[0, -cr2], [cs * 0.46, -cs * 0.46], [cr2, 0], [cs * 0.46, cs * 0.46],
+        [0, cr2], [-cs * 0.46, cs * 0.46], [-cr2, 0], [-cs * 0.46, -cs * 0.46]];
+      fillPoly(ctx, cp, NP_GOLD.gold, 0.58 * flash * (low ? 0.7 : 1));
+      star4(ctx, 0, 0, clamp(cs * 1.15, 8, 44), 0.25, 0.92 * flash, NP_GOLD.white);
+      fillPoly(ctx, [[0, -cs * 0.86], [cs * 0.44, 0], [0, cs * 0.86], [-cs * 0.44, 0]], NP_GOLD.core, 0.96 * flash);
+      px(ctx, 0, 0, 8, NP_GOLD.core, 0.98 * flash);
+    }
+    /* radial light spokes from origin, normal: 12 / low: 6 */
+    if (u < 0.52) {
+      var ns = low ? 6 : 12, sj, sa, sl, sr0;
+      for (sj = 0; sj < ns; sj++) {
+        sa = sj * TAU / ns + 0.13 + 0.20 * Math.sin(sj * 1.7 + aid);
+        sr0 = (low ? 26 : 30) + H * 0.28 * easeOut(clamp(u / 0.30, 0, 1));
+        sl = (low ? 38 : 64) * (0.55 + 0.50 * hash(aid + sj, 211)) * (1 - 0.35 * smooth(0.14, 0.5, u));
+        linePx(ctx, Math.cos(sa) * sr0, Math.sin(sa) * sr0 * 0.62, Math.cos(sa) * (sr0 + sl), Math.sin(sa) * (sr0 + sl) * 0.62,
+          sj % 3 === 0 ? NP_GOLD.white : (sj % 2 ? NP_GOLD.bright : NP_GOLD.halo), (0.44 + 0.36 * flash) * life, 2);
+      }
+    }
+
+    /* --- tail feathers: separate gold plumes peeled from the tail --- */
+    var peelN = low ? 2 : 5, pi;
+    for (pi = 0; pi < peelN; pi++) {
+      var side = (pi % 2) ? 1 : -1, pa = 0.010 + 0.070 * pi, pb = Math.min(0.36, pa + 0.055 - 0.006 * (pi % 2));
+      var pe = smooth(0.30, 0.94, u), colP = [NP_GOLD.edge, NP_GOLD.body, NP_GOLD.halo, NP_GOLD.gold, NP_GOLD.deep][pi % 5];
+      ribbonPiece(qOf(pa + 0.03 * pe), qOf(pb + 0.02 * pe), 0.060 + 0.018 * (pi % 2), side * (0.78 + 0.18 * pe),
+        colP, 0.80 * life * (1 - 0.25 * pe), 1, aid + pi * 47, null);
+    }
+
+    /* --- main gold sheath layers, split into torn segments --- */
+    var segA = segs(0.00, 0.998, [0.28, 0.55, 0.79], 1.0), i, qa, qb, pc, cf;
+    for (i = 0; i < segA.length; i++) {
+      qa = segA[i][0]; qb = segA[i][1]; pc = q2p((qa + qb) / 2);
+      cf = 1 - 0.34 * smooth(0.64, 0.97, u) * (1 - pc);
+      ribbonPiece(qa, qb, 0.72, 0, NP_GOLD.deep, 0.84 * life * cf, 1, aid + 11, null);
+      ribbonPiece(qa + spanT * 0.010, qb - spanT * 0.010, 0.63, 0, NP_GOLD.body, 0.95 * life * cf, 0, aid + 13, null);
+      ribbonPiece(qa + spanT * 0.020, qb - spanT * 0.020, 0.50, 0, NP_GOLD.gold, 0.94 * life * cf, 0, aid + 17, null);
+      ribbonPiece(qa + spanT * 0.034, qb - spanT * 0.034, 0.35, 0, NP_GOLD.bright, 0.90 * life * cf, 0, aid + 19, null);
+    }
+    /* flanking wing ribbons, outside the sheath but inside fx width */
+    var wingS = segs(0.06, 0.98, [0.34, 0.62, 0.86], 1.5), wi;
+    for (wi = 0; wi < wingS.length; wi++) {
+      qa = wingS[wi][0]; qb = wingS[wi][1]; pc = q2p((qa + qb) / 2);
+      for (var ws = -1; ws <= 1; ws += 2) {
+        ribbonPiece(qa, qb, 0.070, ws * 0.80, ws < 0 ? NP_GOLD.edge : NP_GOLD.gold,
+          0.72 * life * (0.72 + 0.28 * pc), 1, aid + 23 + (ws > 0 ? 3 : 0), null);
+      }
+    }
+    /* white-hot core: continuous shard with a forced single break, then filament */
+    var coreSeg = segs(0.04, 0.985, [0.32, 0.63, 0.88], 0.42), ci;
+    for (ci = 0; ci < coreSeg.length; ci++) {
+      ribbonPiece(coreSeg[ci][0], coreSeg[ci][1], 0.30, 0, NP_GOLD.halo, 0.78 * life, 0, aid + 31, null);
+      ribbonPiece(coreSeg[ci][0] + spanT * 0.004, coreSeg[ci][1] - spanT * 0.004, 0.175, 0, NP_GOLD.white, 0.96 * life, 0, aid + 33, null);
+      ribbonPiece(coreSeg[ci][0] + spanT * 0.010, coreSeg[ci][1] - spanT * 0.010, 0.085, 0, NP_GOLD.core, 0.98 * life, 0, aid + 35, null);
+    }
+    /* 2px white core hairline ties the shards without closing the breaks */
+    linePx(ctx, fr.ux * qOf(0.24) * L, fr.uy * qOf(0.24) * L, fr.ux * (headT - spanT * 0.015) * L, fr.uy * (headT - spanT * 0.015) * L,
+      NP_GOLD.core, 0.78 * life, 2);
+
+    /* --- diagonal hatch, edge teeth, speed streaks (bounded, low keeps a few) --- */
+    var nh = low ? 8 : 26, hi, p, q, d, off, len, o2, pt0, pt1, col, al;
+    for (hi = 0; hi < nh; hi++) {
+      p = 0.07 + 0.82 * hash(aid + hi, 311); q = qOf(p); d = q * L;
+      off = (hash(aid + hi, 313) - 0.5) * H * 0.92;
+      len = clamp(H * (0.12 + 0.14 * hash(aid + hi, 317)), 4, 26);
+      o2 = clamp(off + (hash(aid + hi, 319) - 0.5) * H * 0.16, -H * 0.82, H * 0.82);
+      pt0 = P(Math.max(0, d - len), off); pt1 = P(Math.min(L, d), o2);
+      col = hi % 5 === 0 ? NP_GOLD.core : (hi % 2 ? NP_GOLD.white : NP_GOLD.bright);
+      al = (0.30 + 0.30 * hash(aid + hi, 323)) * life;
+      linePx(ctx, pt0[0], pt0[1], pt1[0], pt1[1], col, al, 2);
+    }
+    var nt = low ? 4 : 18, ti;
+    for (ti = 0; ti < nt; ti++) {
+      p = 0.15 + 0.74 * hash(aid + ti, 331); q = qOf(p); d = q * L;
+      var side2 = (ti % 2) ? 1 : -1;
+      off = side2 * H * (0.72 * shapeAt(q2p(q)) + 0.02);
+      len = clamp(H * 0.10, 4, 18) * (0.6 + 0.7 * hash(aid + ti, 337));
+      pt0 = P(d, clamp(off, -H * 0.92, H * 0.92));
+      pt1 = P(Math.max(0, d - len), clamp(off + side2 * len * 0.62, -H * 0.94, H * 0.94));
+      linePx(ctx, pt0[0], pt0[1], pt1[0], pt1[1], ti % 3 === 0 ? NP_GOLD.white : NP_GOLD.gold,
+        (0.48 + 0.26 * hash(aid + ti, 347)) * life, 2);
+    }
+    var ns2 = low ? 3 : 9, si2;
+    for (si2 = 0; si2 < ns2; si2++) {
+      p = 0.10 + 0.76 * hash(aid + si2, 431); q = qOf(p); d = q * L;
+      var sside = (si2 % 2) ? 1 : -1;
+      len = clamp(H * (0.22 + 0.28 * hash(aid + si2, 439)), 10, 58) * (1 - 0.22 * u);
+      off = sside * H * (0.54 + 0.20 * hash(aid + si2, 433));
+      pt0 = P(d, clamp(off, -H * 0.86, H * 0.86)); pt1 = P(Math.max(0, d - len), clamp(off - sside * H * 0.10, -H * 0.88, H * 0.88));
+      linePx(ctx, pt0[0], pt0[1], pt1[0], pt1[1], si2 % 3 === 0 ? NP_GOLD.core : (si2 % 2 ? NP_GOLD.bright : NP_GOLD.white),
+        (0.54 - 0.04 * si2) * (1 - smooth(0.78, 0.995, u)) * life, 2);
+    }
+
+    /* --- rune row down the sheath (gold glyphs, not ice blue) --- */
+    var ng = low ? 2 : 7, gi;
+    for (gi = 0; gi < ng; gi++) {
+      p = 0.14 + 0.68 * (gi + 0.5) / ng; q = qOf(p); d = q * L;
+      off = ((gi % 2) ? 1 : -1) * H * (0.34 + 0.06 * hash(aid + gi, 809));
+      runePx(ctx, fr, d, off, clamp(H * 0.085, 4, 13), gi % 3, gi % 3 === 0 ? NP_GOLD.core : NP_GOLD.halo, 0.84 * life);
+    }
+
+    /* --- sword-point spearhead at the beam front --- */
+    var dTip = headT * L, hb = clamp(H * 0.36, 20, 62), dBase = Math.max(0, dTip - Math.max(58, H * 0.86));
+    function spear(d0, d1, hw) {
+      var a = d0 + (d1 - d0) * 0.16, b = d0 + (d1 - d0) * 0.54, c2 = d0 + (d1 - d0) * 0.78;
+      return [P(d0, 0), P(a, hw * 0.52), P(b, hw), P(c2, hw * 0.54), P(d1, 0), P(c2, -hw * 0.54), P(b, -hw), P(a, -hw * 0.52)];
+    }
+    fillPoly(ctx, spear(dBase - 12, dTip + 8, hb * 1.12), NP_GOLD.deep, 0.78 * life);
+    fillPoly(ctx, spear(dBase, dTip, hb), NP_GOLD.gold, 0.92 * life);
+    fillPoly(ctx, spear(dBase + (dTip - dBase) * 0.08, dTip, hb * 0.72), NP_GOLD.bright, 0.96 * life);
+    fillPoly(ctx, spear(dBase + (dTip - dBase) * 0.18, dTip, hb * 0.40), NP_GOLD.white, 0.98 * life);
+    fillPoly(ctx, spear(dBase + (dTip - dBase) * 0.30, dTip, hb * 0.17), NP_GOLD.core, 0.99 * life);
+    /* upper and lower blade wings */
+    var wingLen = clamp(H * 0.62, 30, 96);
+    var wb0 = P(dBase + 10, 0), wb1 = P(Math.min(L, dBase + wingLen), hb * 1.16);
+    var wc0 = P(dBase + 10, 0), wc1 = P(Math.min(L, dBase + wingLen), -hb * 1.16);
+    fillPoly(ctx, [wb0, P(dBase + wingLen * 0.62, hb * 0.36), wb1, P(dBase + wingLen * 0.52, hb * 0.96)], NP_GOLD.edge, 0.72 * life);
+    fillPoly(ctx, [wc0, P(dBase + wingLen * 0.62, -hb * 0.36), wc1, P(dBase + wingLen * 0.52, -hb * 0.96)], NP_GOLD.edge, 0.72 * life);
+    /* head star + fanned spikes */
+    var hx = fr.ux * dTip, hy = fr.uy * dTip, hk = 1 - smooth(0, 0.22, u), sLife = 1 - smooth(0.84, 0.998, u);
+    var starR = clamp(H * 0.115, 8, 22) + 6 * hk;
+    star4(ctx, hx, hy, starR * 0.80, fr.ang, 0.76 * sLife * life, NP_GOLD.edge);
+    star4(ctx, hx, hy, starR, fr.ang, (0.72 + 0.26 * hk) * sLife, NP_GOLD.white);
+    var nsp = low ? 4 : 10, spi, fa, ssl;
+    for (spi = 0; spi < nsp; spi++) {
+      fa = fr.ang + (spi - (nsp - 1) / 2) * 0.17 + 0.04 * Math.sin(spi * 2.3 + aid);
+      ssl = clamp(H * (0.34 + 0.32 * hash(aid + spi, 711)), 16, 92) * (1 - 0.20 * u);
+      linePx(ctx, hx + Math.cos(fa) * 4, hy + Math.sin(fa) * 4, hx + Math.cos(fa) * ssl, hy + Math.sin(fa) * ssl,
+        spi % 4 === 0 ? NP_GOLD.core : (spi % 2 ? NP_GOLD.bright : NP_GOLD.halo), 0.72 * sLife * (0.55 + 0.45 * life), 2);
+    }
+
+    /* dust chips and embers: 2px grid, all deterministic */
+    var nc = low ? 12 : 44, chi, h1, h2, h3, pp, qq, dd2, oo, pt, sz, ca2;
+    for (chi = 0; chi < nc; chi++) {
+      h1 = hash(aid + chi, 401); h2 = hash(aid + chi, 409); h3 = hash(aid + chi, 419);
+      pp = clamp(0.04 + 0.86 * h1 - 0.14 * smooth(0.1, 0.9, u) * (0.4 + 0.6 * h3), 0, 1);
+      qq = qOf(pp); dd2 = qq * L;
+      oo = clamp((h2 - 0.5) * H * 1.86 + (h2 < 0.5 ? -1 : 1) * 7 * smooth(0.4, 1, u) * h3, -H * 0.96, H * 0.96);
+      pt = P(dd2, oo);
+      sz = chi < 4 ? 4 : 2;
+      ca2 = (0.86 - 0.42 * h3) * life * (1 - 0.50 * smooth(0.80, 0.995, u));
+      px(ctx, pt[0], pt[1], sz, chi % 6 === 0 ? NP_GOLD.core : (chi % 3 === 0 ? NP_GOLD.white : (chi % 2 ? NP_GOLD.bright : NP_GOLD.gold)), ca2);
+    }
+    /* rising embers above the beam, stronger late for the aftermath beat */
+    var ne = low ? 4 : 14, ei, eh, ea, ee, ed, er;
+    for (ei = 0; ei < ne; ei++) {
+      eh = hash(aid + ei, 601); ea = hash(aid + ei, 607);
+      ee = smooth(0.30, 0.98, u) * (0.35 + 0.65 * eh);
+      ed = (0.08 + 0.70 * ea) * L; er = (hash(aid + ei, 613) - 0.5) * H * 1.35;
+      pt = P(ed, er);
+      px(ctx, pt[0], pt[1] - 8 - 46 * ee, ei < 3 ? 4 : 2, ei % 3 === 0 ? NP_GOLD.white : (ei % 2 ? NP_GOLD.bright : NP_GOLD.gold),
+        (0.78 - 0.34 * ee) * life * smooth(0.18, 0.42, u));
+    }
+    ctx.restore();
+    drawNpPlate(ctx, NP_SPEC, 1 - smooth(0.70, 0.88, u), low);
+  }
+
+  /* ================================================================
+   * 1. LIGHT / WIND LINE ENGINE (cuts, skill beams, residual ray)
    *    head-heavy multi-stream ribbon with breaks, diagonal hatch,
    *    rune glyphs, torn tail pieces, white-hot spearhead and star.
    * ================================================================ */
@@ -505,9 +1037,9 @@
     var i, qa, qb;
     for (i = 0; i < segs.length; i++) {
       qa = segs[i][0]; qb = segs[i][1];
-      rail(qa, qb, Math.min(H * 0.92, 6), 0, COL.deep, 0.86 * life);
-      rail(qa + gap * 0.3, qb - gap * 0.3, Math.min(H * 0.55, 3.4), 0, COL.royal, 0.90 * life);
-      rail(qa + gap * 0.7, qb - gap * 0.7, 1, 0, COL.azure, 0.80 * life);
+      rail(qa, qb, Math.min(H * 0.92, 6), 0, NP_GOLD.deep, 0.86 * life);
+      rail(qa + gap * 0.3, qb - gap * 0.3, Math.min(H * 0.55, 3.4), 0, NP_GOLD.gold, 0.92 * life);
+      rail(qa + gap * 0.7, qb - gap * 0.7, 1, 0, NP_GOLD.bright, 0.88 * life);
     }
     /* detached tail slivers: the old trail splits into unequal feathers */
     var shN = low ? 1 : 4, peR = smooth(0.18, 0.92, u);
@@ -516,7 +1048,7 @@
       var shB = Math.min(headT - 0.02, shA + 0.040 + 0.030 * hash(aid + i, 47));
       if (shB <= shA + 0.004) continue;
       rail(shA, shB, 1.2 + 0.8 * (i % 2), (i % 2 ? 1 : -1) * H * (0.34 + 0.24 * peR),
-        i % 2 ? COL.ice : COL.royal, (0.64 - 0.08 * i) * life * (1 - 0.30 * peR));
+        i % 2 ? NP_GOLD.halo : NP_GOLD.body, (0.64 - 0.08 * i) * life * (1 - 0.30 * peR));
     }
     /* moving white core dashes */
     var nDash = low ? 4 : 13;
@@ -526,7 +1058,7 @@
       var q0 = p0 * headT, q1 = Math.min(headT, q0 + 0.035);
       if (q1 <= q0 + 0.004) continue;
       var a0 = P(q0 * L, 0), a1 = P(q1 * L, 0);
-      linePx(ctx, a0[0], a0[1], a1[0], a1[1], COL.core, 0.88 * life, 2);
+      linePx(ctx, a0[0], a0[1], a1[0], a1[1], NP_GOLD.core, 0.88 * life, 2);
     }
     /* rune diamonds riding the rail (two alternating colours) */
     var nDia = low ? 2 : 7;
@@ -534,7 +1066,7 @@
       var qd = ((i + 0.5) / nDia + 0.06 * u) * headT;
       if (qd > headT - 0.01) qd = headT - 0.02;
       var c0 = P(qd * L, 0), rr = 3 + (i % 2) * 2;
-      var col = i % 3 === 0 ? COL.goldHi : (i % 2 ? COL.iceWhite : COL.ice);
+      var col = i % 3 === 0 ? NP_GOLD.core : (i % 2 ? NP_GOLD.halo : NP_GOLD.bright);
       fillPoly(ctx, [[c0[0] + fr.ux * rr, c0[1] + fr.uy * rr], [c0[0] + fr.nx * rr * 0.6, c0[1] + fr.ny * rr * 0.6],
         [c0[0] - fr.ux * rr, c0[1] - fr.uy * rr], [c0[0] - fr.nx * rr * 0.6, c0[1] - fr.ny * rr * 0.6]],
         col, 0.72 * life);
@@ -543,18 +1075,18 @@
     var nS = low ? 1 : 4;
     for (i = 0; i < nS; i++) {
       var sp = 0.12 + 0.10 * i, e0 = P(sp * L, (i % 2 ? 1 : -1) * H * 0.62), e1 = P((sp + 0.42) * L, (i % 2 ? 1 : -1) * H * 0.50);
-      linePx(ctx, e0[0], e0[1], e1[0], e1[1], i % 2 ? COL.iceWhite : COL.ice, (0.30 - 0.03 * i) * life * (1 - smooth(0.6, 0.98, u)), 2);
+      linePx(ctx, e0[0], e0[1], e1[0], e1[1], i % 2 ? NP_GOLD.halo : NP_GOLD.bright, (0.34 - 0.03 * i) * life * (1 - smooth(0.6, 0.98, u)), 2);
     }
     /* dust trailing the head */
     var nC = low ? 2 : 6;
     for (i = 0; i < nC; i++) {
       var cp = clamp(frac(hash(aid + i, 61) + u * 0.4) * 0.85, 0, 0.9) * headT;
       var co = (hash(aid + i, 67) - 0.5) * H * 1.7, cpt = P(cp * L, co);
-      px(ctx, cpt[0], cpt[1], i < 2 ? 4 : 2, i % 2 ? COL.gold : COL.iceWhite,
+      px(ctx, cpt[0], cpt[1], i < 2 ? 4 : 2, i % 2 ? NP_GOLD.core : NP_GOLD.bright,
         0.70 * life * (1 - smooth(0.82, 0.995, u)));
     }
     var hx = fr.ux * headT * L, hy = fr.uy * headT * L;
-    star4(ctx, hx, hy, (low ? 5 : 7) * (1.15 - 0.22 * u), fr.ang, 0.86 * life, COL.ice);
+    star4(ctx, hx, hy, (low ? 5 : 7) * (1.15 - 0.22 * u), fr.ang, 0.86 * life, NP_GOLD.halo);
     ctx.restore();
   }
 
@@ -1109,16 +1641,28 @@
     draw: function (ctx, fx, u, low) { drawTau(ctx, fx, u, low); return true; }
   });
   AFX.register({
+    id: 'artoria.light.npWindup', ownerDef: 'artoria', kinds: ['light'], shapes: ['line'],
+    match: { widthMax: 8, durMin: 0.34, durMax: 0.46, hitEqEnd: true }, tier: 'np', priority: 156,
+    replaceStock: true, suppressGlow: false, suppressSwing: false,
+    when: function (fx) { var w = num(fx.width, 0); return w >= 5 && w <= 7.5; },
+    draw: function (ctx, fx, u, low) { drawExcaliburWindup(ctx, fx, u, low); return true; }
+  });
+  AFX.register({
     id: 'artoria.light.beamNp', ownerDef: 'artoria', kinds: ['light'], shapes: ['line'],
     match: { widthMin: 180 }, tier: 'np', priority: 150,
     replaceStock: true, suppressGlow: false, suppressSwing: false,
-    draw: function (ctx, fx, u, low) { drawSaberLine(ctx, fx, u, low, 'np', LIGHT, false); return true; }
+    draw: function (ctx, fx, u, low) { drawExcaliburNp(ctx, fx, u, low); return true; }
   });
   AFX.register({
     id: 'artoria.light.lineWide', ownerDef: 'artoria', kinds: ['light'], shapes: ['line'],
     match: { widthMin: 60, widthMax: 179.9 }, tier: 'skill', priority: 130,
     replaceStock: true, suppressGlow: false, suppressSwing: false,
-    draw: function (ctx, fx, u, low) { drawSaberLine(ctx, fx, u, low, 'wide', LIGHT, false); return true; }
+    draw: function (ctx, fx, u, low) {
+      var ww = num(fx.width, 0);
+      /* 103-wide back-sweep is emitted only by Excalibur NP; ordinary skills stay blue. */
+      drawSaberLine(ctx, fx, u, low, 'wide', (ww >= 100 && ww <= 106) ? NP_LINE : LIGHT, false);
+      return true;
+    }
   });
   AFX.register({
     id: 'artoria.light.lineThin', ownerDef: 'artoria', kinds: ['light'], shapes: ['line'],
@@ -1163,8 +1707,8 @@
 
   /* artoria.wish.area registered above (own field marker); no artoria route is left to stock. */
   root.AllFXHeroesArtoria = {
-    palette: COL, routes: 10,
-    leavesStock: [],
+    palette: COL, npPalette: NP_GOLD, routes: 11,
+    leavesStock: [], np: { spec: NP_SPEC, stages: ['seal', 'flash', 'beam', 'dust', 'runeRail'], low: 'keeps seal, sword, flash, core, head, plate' },
     params: { line: LC, windFan: { wMax: 0.215, inset: 0.16, body0: 0.10, gap: [0.012, 0.058] },
       lightRing: { arc: 3.5, thK: 0.15 }, tau: { wMax: 0.22, inset: 0.17, body0: 0.10, gap: [0.010, 0.060] } }
   };

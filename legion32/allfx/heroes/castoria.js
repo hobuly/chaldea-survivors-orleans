@@ -1,8 +1,11 @@
-/* AllFX hero module - castoria (术呆 / Castoria) - round 2, self-contained pure render.
+/* V32 AllFX hero module - castoria (术呆 / Castoria) - V4 FGO NP pass, pure render.
  * Motif family: astral orrery atlas (star-rails, crystal shards, rune cartouches, dew drops).
- * N/R/SR/NP share: 2px grid, deep teal under-strokes, aqua/tone double lines, white-gold star nodes,
- * tilted elliptical star orbits, crystal kites and rune-glyph bright points. Small-range support magic.
- * No RNG, clock or state writes. All shapes stay inside fx radius/width; every alpha reaches 0 at u=1.
+ * N/R/SR share 2px grid, teal under-strokes, aqua/gold star nodes, crystal kites and rune glyphs.
+ * NP ward (radius 112, 2.1s) adds the five-beat Around Caliburn sequence: star-map seal ->
+ * white-gold release flash -> upright blue/gold holy sword with astral halo -> star sea / ground
+ * sparks / shockwaves -> residual broken halo and rising stars. Compact wards keep the shield form.
+ * No RNG, clock or state writes; deterministic hash only. Every alpha reaches 0 at u=1; low keeps
+ * the seal, sword, halo, release flash and nameplate while cutting particles and flash strength.
  */
 (function (root) {
   'use strict';
@@ -12,7 +15,9 @@
   var C = {
     ink: '#093440', deep: '#0e4d5a', body: '#1797a3', tone: '#6ef0e8', rim: '#b1ddf2',
     core: '#fdf9d5', white: '#ffffff', gold: '#f9de94', goldHi: '#fcf1c3', aqua: '#89f2ea',
-    aquaDim: '#34a5ad', blueDim: '#4895ad'
+    aquaDim: '#34a5ad', blueDim: '#4895ad',
+    npInk: '#0a2233', npDeep: '#123c5a', starBlue: '#8ed8ff', starPale: '#e7f6ff',
+    holy: '#ffe6a2', holyDeep: '#b5842f', bladeWhite: '#fffdf3'
   };
   var CFG = {
     grid: 2, fanReach: 0.94, fanHead0: 0.52, fanHeadEnd: 0.30, fanTailDelay: 0.26, fanTailPow: 2.0,
@@ -1296,12 +1301,464 @@
   }
 
   /* ================================================================== */
-  /* 9) ward.ringNp - astral orrery star-shield                          */
+  /* 8b) AROUND CALIBURN NP KIT - five-beat star / holy sword release    */
+  /* ================================================================== */
+  var NP_PAL = {
+    ink: '#051a2d', deep: '#0b3557', blue: '#166697', sky: '#2e9bd2',
+    pale: '#8edbff', whiteBlue: '#ddf6ff', core: '#ffffff',
+    goldDeep: '#9b6423', gold: '#f2c35d', goldHi: '#ffe59e', goldWhite: '#fff9e2'
+  };
+  var NP_SPEC = {
+    en: 'AROUND CALIBURN', sub: '环抱着你的希望之星  ·  ARTORIA CASTER',
+    gold: '#ffe2a0', pale: '#e7f6ff', name: 'castoria', np: 'Around Caliburn'
+  };
+
+  function npDiamond(ctx, x, y, rx, ry, fill, alpha) {
+    if (alpha <= 0.004 || rx <= 0.2) return;
+    poly(ctx, [[x, y - ry], [x + rx, y], [x, y + ry], [x - rx, y]], fill, alpha);
+  }
+
+  function npPlateText(ctx, text, cx, y, spacing) {
+    var chars = String(text).split(''), i, ws = [], total = 0, w;
+    for (i = 0; i < chars.length; i++) {
+      w = (ctx.measureText ? ctx.measureText(chars[i]).width : 10);
+      ws.push(w); total += w + (i ? spacing : 0);
+    }
+    var x = cx - total / 2;
+    ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+    for (i = 0; i < chars.length; i++) { ctx.fillText(chars[i], x, y); x += ws[i] + spacing; }
+  }
+
+  /* Same 456x64 top-centre plate, type stack and spacing as artoria/alter. */
+  function drawNpPlate(ctx, spec, alpha, low) {
+    if (!ctx || alpha <= 0.004 || typeof ctx.fillText !== 'function') return;
+    var cw = (ctx.canvas && +ctx.canvas.width) || 1024, ch = (ctx.canvas && +ctx.canvas.height) || 576;
+    var w = Math.min(456, cw - 72), h = 64, x = Math.round((cw - w) / 2), y = Math.round(ch * 0.085);
+    var cx = x + w / 2, cy = y + h / 2;
+    ctx.save();
+    if (ctx.setTransform) ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalCompositeOperation = 'source-over'; ctx.setLineDash([]); ctx.globalAlpha = clamp(alpha, 0, 1);
+    ctx.fillStyle = 'rgba(6, 15, 26, 0.87)';
+    ctx.beginPath();
+    ctx.moveTo(x + 16, y); ctx.lineTo(x + w - 16, y); ctx.lineTo(x + w, y + 16);
+    ctx.lineTo(x + w, y + h - 16); ctx.lineTo(x + w - 16, y + h); ctx.lineTo(x + 16, y + h);
+    ctx.lineTo(x, y + h - 16); ctx.lineTo(x, y + 16); ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = spec.gold; ctx.lineWidth = 2; ctx.beginPath();
+    ctx.moveTo(x + 18, y + 2); ctx.lineTo(x + w - 18, y + 2);
+    ctx.moveTo(x + 18, y + h - 2); ctx.lineTo(x + w - 18, y + h - 2);
+    ctx.moveTo(x + 4, y + 18); ctx.lineTo(x + 4, y + h - 18);
+    ctx.moveTo(x + w - 4, y + 18); ctx.lineTo(x + w - 4, y + h - 18);
+    ctx.stroke();
+    ctx.globalAlpha = 0.72 * alpha; ctx.strokeStyle = spec.pale; ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(x + 26, y + 8); ctx.lineTo(x + w - 26, y + 8);
+    ctx.moveTo(x + 26, y + h - 8); ctx.lineTo(x + w - 26, y + h - 8);
+    ctx.stroke();
+    ctx.globalAlpha = alpha;
+    npDiamond(ctx, x + 32, cy, 11, 11, spec.gold, 0.95);
+    npDiamond(ctx, x + 32, cy, 5.5, 12, spec.pale, 0.95);
+    npDiamond(ctx, x + 32, cy, 2.5, 5, '#ffffff', 1);
+    npDiamond(ctx, x + w - 32, cy, 7, 7, spec.gold, 0.82);
+    npDiamond(ctx, x + w - 32, cy, 2.5, 2.5, '#ffffff', 0.95);
+    ctx.fillStyle = spec.pale; ctx.globalAlpha = alpha;
+    ctx.font = '700 ' + (String(spec.en).length > 13 ? 20 : 24) + 'px Georgia, "Times New Roman", serif';
+    npPlateText(ctx, spec.en, cx, y + 25, 3.0);
+    ctx.fillStyle = spec.gold;
+    ctx.font = '600 12px "Microsoft YaHei", "Yu Gothic", "Noto Sans SC", sans-serif';
+    npPlateText(ctx, spec.sub, cx, y + 46, 1.1);
+    npDiamond(ctx, cx, y + 2, 4, 4, spec.gold, 0.96);
+    npDiamond(ctx, cx, y + h - 2, 3, 3, spec.gold, 0.90);
+    ctx.restore();
+  }
+
+  function npBrokenRing(ctx, r, rot, nSeg, gap, alpha, low) {
+    if (alpha <= 0.004 || !(r > 4)) return;
+    for (var i = 0; i < nSeg; i++) {
+      var a0 = rot + i * TAU / nSeg + gap;
+      var a1 = rot + (i + 1) * TAU / nSeg - gap * 1.35;
+      if (a1 - a0 < 0.05) continue;
+      arcRun(ctx, r, a0, a1, NP_PAL.ink, 0.84 * alpha, low ? 3.6 : 4.8);
+      arcRun(ctx, r, a0 + 0.014, a1 - 0.014, i % 2 ? NP_PAL.pale : NP_PAL.gold, 0.92 * alpha, low ? 1.6 : 2.0);
+      if (!low) arcRun(ctx, r, a0 + 0.035, a1 - 0.035, NP_PAL.core, 0.64 * alpha, 1.0);
+    }
+  }
+
+  /* Flattened star-map seal under the caster: broken rings, compass spokes, runes, star nodes. */
+  function drawNpGroundSeal(ctx, R, rot, alpha, low, aid) {
+    if (alpha <= 0.004 || !(R > 10)) return;
+    var i, k;
+    ctx.save();
+    ctx.scale(1, 0.43);
+    npBrokenRing(ctx, R, rot, low ? 4 : 8, low ? 0.11 : 0.055, alpha, low);
+    npBrokenRing(ctx, R * 0.74, -rot * 0.7, low ? 4 : 6, 0.12, 0.78 * alpha, low);
+    npBrokenRing(ctx, R * 0.46, rot * 0.45, 4, 0.17, 0.56 * alpha, low);
+    var nSp = low ? 4 : 8;
+    for (i = 0; i < nSp; i++) {
+      var a = rot + i * TAU / nSp + 0.16;
+      linePx(ctx, Math.cos(a) * R * 0.47, Math.sin(a) * R * 0.47, Math.cos(a) * R * 0.95, Math.sin(a) * R * 0.95,
+        i % 2 ? NP_PAL.pale : NP_PAL.deep, 0.58 * alpha, 2);
+      linePx(ctx, Math.cos(a + 0.06) * R * 0.86, Math.sin(a + 0.06) * R * 0.86,
+        Math.cos(a + 0.06) * R * 1.02, Math.sin(a + 0.06) * R * 1.02, NP_PAL.gold, 0.68 * alpha, 2);
+      npDiamond(ctx, Math.cos(a + PI / nSp) * R * 0.61, Math.sin(a + PI / nSp) * R * 0.61, 3, 4.5,
+        i % 2 ? NP_PAL.whiteBlue : NP_PAL.goldHi, 0.82 * alpha);
+    }
+    var pts = [];
+    for (k = 0; k < 8; k++) {
+      var a2 = rot * 0.5 + k * TAU / 8, rr = k % 2 ? R * 0.10 : R * 0.30;
+      pts.push([Math.cos(a2) * rr, Math.sin(a2) * rr]);
+    }
+    poly(ctx, pts, NP_PAL.pale, 0.16 * alpha);
+    ctx.restore();
+
+    var groundRunes = low ? 3 : 8;
+    for (i = 0; i < groundRunes; i++) {
+      var ga = rot + i * TAU / groundRunes + 0.2;
+      var gx = Math.cos(ga) * R * 0.82, gy = Math.sin(ga) * R * 0.82 * 0.43 - 2;
+      if (i % 2 === 0) {
+        starNode(ctx, gx, gy, (low ? 3.0 : 4.6), ga * 0.7, 0.88 * alpha, low, i % 4 === 0, !low);
+      } else {
+        ctx.save();
+        ctx.translate(gx, gy); ctx.rotate(ga + PI / 2);
+        runeGlyph(ctx, i, clamp(R * 0.052, 4, 7), 0.88 * alpha, i % 4 === 1 ? NP_PAL.gold : NP_PAL.goldHi, low);
+        ctx.restore();
+      }
+    }
+  }
+
+  /* Astral halo behind the sword: crossed orbits, broken star rings, nodes and crystal kites. */
+  function drawNpHalo(ctx, cx, cy, r, rot, alpha, low, aid) {
+    if (alpha <= 0.004 || !(r > 8)) return;
+    ctx.save();
+    ctx.translate(snap(cx), snap(cy));
+    var oa0 = rot * 0.5 + 0.15, oa1 = oa0 + TAU * 0.86;
+    var oTilt = 0.42 + 0.12 * Math.sin(rot * 0.6);
+    ellipseRun(ctx, r * 1.34, r * 0.43, oTilt, oa0, oa1, NP_PAL.ink, 0.84 * alpha, low ? 3.2 : 4.2);
+    ellipseRun(ctx, r * 1.34, r * 0.43, oTilt, oa0, oa1, NP_PAL.pale, 0.88 * alpha, 2);
+    if (!low) {
+      ellipseRun(ctx, r * 1.34, r * 0.43, oTilt, oa0 + 0.2, oa0 + 1.28, NP_PAL.gold, 0.76 * alpha, 1.4);
+      var oTilt2 = -0.55 - 0.10 * Math.sin(rot * 0.4);
+      ellipseRun(ctx, r * 0.50, r * 1.14, oTilt2, rot * 0.3 + 0.2, rot * 0.3 + 0.2 + TAU * 0.78, NP_PAL.deep, 0.78 * alpha, 3.4);
+      ellipseRun(ctx, r * 0.50, r * 1.14, oTilt2, rot * 0.3 + 0.2, rot * 0.3 + 0.2 + TAU * 0.78, NP_PAL.sky, 0.78 * alpha, 1.6);
+    }
+    npBrokenRing(ctx, r, rot, low ? 4 : 8, low ? 0.10 : 0.055, alpha, low);
+    npBrokenRing(ctx, r * 0.66, -rot * 0.8, 4, 0.14, 0.72 * alpha, low);
+    var nn = low ? 4 : 8, i;
+    for (i = 0; i < nn; i++) {
+      var a = rot + i * TAU / nn + 0.24;
+      var nx = Math.cos(a) * r, ny = Math.sin(a) * r;
+      if (i % 2 === 0) starNode(ctx, nx, ny, low ? 3.2 : 4.2, a + PI / 2, 0.92 * alpha, low, i % 4 === 0, !low);
+      else crystal(ctx, nx, ny, r * 0.20, r * 0.075, a + 0.4, 0.84 * alpha, low, i % 4 === 1);
+    }
+    var nCr = low ? 2 : 4;
+    for (i = 0; i < nCr; i++) {
+      var ca = rot * 0.6 + i * TAU / nCr + 0.55 + (aid & 1) * 0.15;
+      crystal(ctx, Math.cos(ca) * r * 0.84, Math.sin(ca) * r * 0.84, r * 0.22, r * 0.07, ca + PI / 2, 0.72 * alpha, low, i % 2 === 0);
+    }
+    ctx.restore();
+  }
+
+  /* Narrow vertical star column behind the sword; reads as the NP's main body scale. */
+  function drawNpStarPillar(ctx, cx, yBase, topY, halfW, alpha, low, u, aid) {
+    if (alpha <= 0.004 || !(halfW > 2)) return;
+    var n = low ? 5 : 9, lp = [], rp = [], i, t, y, ww;
+    for (i = 0; i <= n; i++) {
+      t = i / n; y = yBase + (topY - yBase) * t;
+      var taper = Math.pow(Math.sin(PI * clamp(t * 0.94 + 0.03, 0, 1)), 0.55);
+      ww = halfW * (0.30 + 0.70 * taper);
+      ww *= 0.90 + 0.10 * Math.sin(t * 9.5 + u * 4.0 + (aid & 7) * 0.7);
+      var jl = low ? 0 : (hash(aid + i, 31) - 0.5) * 3.0;
+      var jr = low ? 0 : (hash(aid + i, 37) - 0.5) * 3.0;
+      lp.push([cx - ww + jl, y]); rp.push([cx + ww + jr, y]);
+    }
+    poly(ctx, lp.concat(rp.reverse()), NP_PAL.deep, 0.22 * alpha);
+    var ns = low ? 3 : 5;
+    for (i = 0; i < ns; i++) {
+      var h1 = hash(aid + i, 41), h2 = hash(aid + i, 43), h3 = hash(aid + i, 47);
+      var xoff = (i - (ns - 1) / 2) * halfW * 0.42 + (h1 - 0.5) * halfW * 0.20;
+      var yt = topY + (yBase - topY) * (0.02 + 0.20 * h2);
+      var yb = yBase - (yBase - topY) * (0.00 + 0.12 * h3);
+      var w = halfW * (0.12 + 0.14 * h1);
+      var ym = yb + (yt - yb) * 0.38, yu = yb + (yt - yb) * 0.74;
+      poly(ctx, [[cx + xoff - w * 0.45, yb], [cx + xoff - w, ym], [cx + xoff - w * 0.36, yu], [cx + xoff, yt],
+        [cx + xoff + w * 0.36, yu], [cx + xoff + w, ym], [cx + xoff + w * 0.45, yb]],
+        i === Math.floor(ns / 2) ? NP_PAL.goldHi : (i % 2 ? NP_PAL.pale : NP_PAL.sky), (0.44 + 0.18 * h2) * alpha);
+    }
+    linePx(ctx, cx, yBase - 4, cx, topY + 14, NP_PAL.goldWhite, 0.66 * alpha, 2);
+    linePx(ctx, cx, yBase - 6, cx, topY + 26, NP_PAL.core, 0.72 * alpha, 2);
+    var nt = low ? 2 : 6;
+    for (i = 0; i < nt; i++) {
+      var sh = hash(aid + i, 53), sv = hash(aid + i, 59);
+      var sy = yBase + (topY - yBase) * (0.10 + 0.78 * ((u * (0.9 + 0.4 * sh) + sv) % 1));
+      var sx = cx + (sh - 0.5) * halfW * 2.2;
+      fillRectSnap(ctx, sx, sy, i < 2 ? 4 : 2, i < 2 ? 4 : 2, i % 2 ? NP_PAL.whiteBlue : NP_PAL.goldHi, (0.48 + 0.36 * sh) * alpha);
+    }
+  }
+
+  /* Upright golden holy sword: star-blue aura, blue fuller inlay, winged guard, jewel, pommel. */
+  function drawNpHolySword(ctx, cx, yBase, len, alpha, low, charge, release, aid) {
+    if (alpha <= 0.004 || !(len > 12)) return;
+    var tipY = yBase - len;
+    var bl = len * 0.70, guardY = tipY + bl;
+    var bw = clamp(len * 0.083, 6, 16);
+    var gw = clamp(len * 0.20, 13, 40);
+    var gh = clamp(len * 0.032, 3, 7);
+    var gripW = clamp(len * 0.034, 3, 7);
+    function bladeShape(w, yt, yg) {
+      var b2 = yg - yt, y1 = yt + b2 * 0.12, y2 = yt + b2 * 0.34;
+      return [[cx, yt], [cx + w * 0.60, y1], [cx + w, y2], [cx + w * 0.94, yg],
+        [cx - w * 0.94, yg], [cx - w, y2], [cx - w * 0.60, y1]];
+    }
+    function guardShape(ww, hh) {
+      return [[cx - ww, guardY + 1], [cx - ww * 0.62, guardY - hh * 1.9], [cx - ww * 0.22, guardY - hh * 0.9],
+        [cx, guardY - hh * 1.25], [cx + ww * 0.22, guardY - hh * 0.9], [cx + ww * 0.62, guardY - hh * 1.9],
+        [cx + ww, guardY + 1], [cx + ww * 0.56, guardY + hh * 1.68], [cx, guardY + hh * 1.05], [cx - ww * 0.56, guardY + hh * 1.68]];
+    }
+    var echo = low ? 1 : 2, e, ew;
+    for (e = 0; e < echo; e++) {
+      ew = bw + 6 + e * 7;
+      poly(ctx, bladeShape(ew, tipY - e * 4, guardY), e === 0 ? NP_PAL.pale : NP_PAL.sky, (e === 0 ? 0.24 : 0.16) * alpha);
+    }
+    poly(ctx, guardShape(gw + 3, gh + 2), NP_PAL.ink, 0.94 * alpha);
+    poly(ctx, bladeShape(bw + 3, tipY - 2, guardY + 2), NP_PAL.ink, 0.95 * alpha);
+    poly(ctx, bladeShape(bw, tipY, guardY), NP_PAL.goldDeep, 0.98 * alpha);
+    poly(ctx, bladeShape(bw * 0.82, tipY + bl * 0.045, guardY - 1), NP_PAL.gold, 0.96 * alpha);
+    poly(ctx, bladeShape(bw * 0.55, tipY + bl * 0.11, guardY - 1), NP_PAL.goldHi, 0.94 * alpha);
+    poly(ctx, bladeShape(bw * 0.26, tipY + bl * 0.22, guardY - 3), NP_PAL.goldWhite, 0.95 * alpha);
+    poly(ctx, bladeShape(bw * 0.34, tipY + bl * 0.49, guardY - 2), NP_PAL.deep, 0.92 * alpha);
+    poly(ctx, bladeShape(bw * 0.20, tipY + bl * 0.55, guardY - 4), NP_PAL.sky, 0.90 * alpha);
+    linePx(ctx, cx, tipY + bl * 0.22, cx, guardY - 4, NP_PAL.core, 0.94 * alpha, 2);
+    linePx(ctx, cx - bw * 0.92, guardY - 2, cx - bw * 0.56, tipY + bl * 0.15, NP_PAL.whiteBlue, 0.88 * alpha, 2);
+    linePx(ctx, cx + bw * 0.92, guardY - 2, cx + bw * 0.56, tipY + bl * 0.15, NP_PAL.whiteBlue, 0.88 * alpha, 2);
+    linePx(ctx, cx - bw * 0.68, guardY - 6, cx - bw * 0.68, tipY + bl * 0.36, NP_PAL.goldWhite, 0.62 * alpha, 2);
+    linePx(ctx, cx + bw * 0.68, guardY - 6, cx + bw * 0.68, tipY + bl * 0.36, NP_PAL.goldWhite, 0.62 * alpha, 2);
+    var nR = low ? 1 : 3, ri;
+    for (ri = 0; ri < nR; ri++) {
+      var ry = guardY - bl * (0.12 + 0.16 * ri);
+      npDiamond(ctx, cx, ry, 3.2, 5.0, ri % 2 ? NP_PAL.goldWhite : NP_PAL.gold, 0.92 * alpha);
+      if (!low) npDiamond(ctx, cx, ry, 1.4, 2.4, NP_PAL.core, 0.96 * alpha);
+    }
+    poly(ctx, guardShape(gw, gh), NP_PAL.goldDeep, 0.98 * alpha);
+    poly(ctx, guardShape(gw * 0.86, gh * 0.72), NP_PAL.gold, 0.96 * alpha);
+    poly(ctx, guardShape(gw * 0.56, gh * 0.40), NP_PAL.goldHi, 0.94 * alpha);
+    var wingK = len / 176;
+    for (e = -1; e <= 1; e += 2) {
+      linePx(ctx, cx + e * gw, guardY + 1, cx + e * gw * 0.62, guardY - gh * 1.9, NP_PAL.whiteBlue, 0.82 * alpha, 2);
+      linePx(ctx, cx + e * gw * 0.70, guardY + gh * 1.32, cx + e * gw * 0.22, guardY + gh * 0.92, NP_PAL.goldWhite, 0.74 * alpha, 2);
+      crystal(ctx, cx + e * (gw + 7 * wingK), guardY - gh * 1.2, len * 0.043, len * 0.017, e * 0.55, 0.86 * alpha, low, e > 0);
+      if (!low) crystal(ctx, cx + e * (gw + 17 * wingK), guardY + gh * 0.6, len * 0.036, len * 0.014, e * 0.95, 0.76 * alpha, false, false);
+    }
+    crystal(ctx, cx, guardY, gh * 2.5, gh * 1.15, 0, 0.96 * alpha, low, true);
+    starNode(ctx, cx, guardY, Math.max(3.8, gh * 1.45), 0, 0.98 * alpha, low, true, false);
+    var gy0 = guardY + gh * 0.72, gy1 = yBase - 4 * wingK;
+    fillRectSnap(ctx, cx, (gy0 + gy1) * 0.5, gripW * 2 + 4, Math.max(2, gy1 - gy0), NP_PAL.ink, 0.92 * alpha);
+    fillRectSnap(ctx, cx, (gy0 + gy1) * 0.5, gripW * 2, Math.max(2, gy1 - gy0), NP_PAL.deep, 0.96 * alpha);
+    fillRectSnap(ctx, cx - gripW * 0.35, (gy0 + gy1) * 0.5, Math.max(2, gripW * 0.5), Math.max(2, gy1 - gy0), NP_PAL.sky, 0.86 * alpha);
+    for (e = 0; e < 3; e++) {
+      var by = gy0 + (gy1 - gy0) * (0.18 + 0.30 * e);
+      linePx(ctx, cx - gripW, by, cx + gripW, by, e % 2 ? NP_PAL.goldHi : NP_PAL.gold, 0.90 * alpha, 2);
+    }
+    npDiamond(ctx, cx, yBase - 2 * wingK, gripW + 3, Math.max(5, len * 0.034), NP_PAL.gold, 0.96 * alpha);
+    npDiamond(ctx, cx, yBase - 2 * wingK, Math.max(2, gripW), Math.max(2.5, len * 0.017), NP_PAL.core, 0.96 * alpha);
+    starNode(ctx, cx, tipY + 1, Math.max(4, len * 0.034), 0, 0.94 * alpha, low, true, !low);
+    if (release > 0.02) {
+      for (e = -1; e <= 1; e += 2) {
+        linePx(ctx, cx + e * (bw + 4), guardY - bl * 0.42, cx + e * (bw + 15 + 10 * release), guardY - bl * 0.42 - 10, NP_PAL.goldWhite, 0.74 * release * alpha, 2);
+        fillRectSnap(ctx, cx + e * (bw + 18 + 10 * release), guardY - bl * 0.42 - 12, 2, 2, NP_PAL.core, 0.86 * release * alpha);
+      }
+    }
+  }
+
+  /* Around Caliburn NP: seal -> release flash -> star column + halo + holy sword -> star sea -> afterglow. */
+  function drawCastoriaNp(ctx, fx, u, low) {
+    var R = +fx.radius; if (!(R > 80)) R = 112;
+    var ox = +fx.x, oy = +fx.y; if (!isFinite(ox)) ox = 0; if (!isFinite(oy)) oy = 0;
+    var aid = fx.actionId | 0, dir = sweepSign(fx);
+    var K = clamp(R / 112, 0.72, 1.55);
+    var appear = 0.50 + 0.50 * smooth(0.00, 0.14, u);
+    var charge = smooth(0.02, 0.24, u);
+    var release = smooth(0.19, 0.25, u) * (1 - smooth(0.28, 0.44, u));
+    var swordA = ((low ? 0.44 : 0.32) + (1 - (low ? 0.44 : 0.32)) * charge) * (1 - smooth(0.82, 0.97, u));
+    var haloA = smooth(0.10, 0.24, u) * (1 - smooth(0.80, 0.95, u));
+    var pillarA = smooth(0.15, 0.28, u) * (1 - smooth(0.74, 0.88, u));
+    var groundA = (0.44 + 0.56 * appear) * (1 - 0.84 * smooth(0.82, 0.995, u)) * (1 - smooth(0.985, 1.0, u));
+    var afterA = smooth(0.74, 0.84, u) * (1 - smooth(0.90, 1.0, u));
+    var motesA = (1 - smooth(0.28, 0.46, u)) * appear;
+    var envA = smooth(0.22, 0.36, u) * (1 - smooth(0.82, 0.99, u));
+    var lenFull = 188 * K, yBase = 2 * K, len = lenFull * (0.48 + 0.52 * charge);
+    var swordX = 44 * K, haloCY = yBase - lenFull * 0.58;
+    var rot = 0.18 + u * 1.25 * dir;
+    var i;
+
+    ctx.save(); resetState(ctx); ctx.translate(snap(ox), snap(oy));
+
+    /* 1 - star-map seal and converging charge motes */
+    if (groundA > 0.004) {
+      var sealR = R * (0.70 + 0.28 * easeOut(clamp(u / 0.30, 0, 1))) * (1 + 0.05 * release);
+      drawNpGroundSeal(ctx, sealR, rot, groundA, low, aid);
+    }
+    if (motesA > 0.004) {
+      var nUp = low ? 3 : 7;
+      for (i = 0; i < nUp; i++) {
+        var ua = -PI * 0.5 + (i - (nUp - 1) / 2) * 0.22 + 0.04 * Math.sin(i * 2.1 + aid);
+        var ur0 = (30 + 8 * charge) * K;
+        var ur1 = ur0 + (48 + 46 * charge) * K * (0.58 + 0.42 * hash(aid + i, 23));
+        linePx(ctx, Math.cos(ua) * ur0, Math.sin(ua) * ur0 - 8 * K,
+          Math.cos(ua) * ur1, Math.sin(ua) * ur1 - 8 * K,
+          i % 3 === 0 ? NP_PAL.goldWhite : (i % 2 ? NP_PAL.pale : NP_PAL.gold),
+          (0.34 + 0.34 * charge) * motesA, 2);
+      }
+      var nm = low ? 6 : 20;
+      for (i = 0; i < nm; i++) {
+        var mh1 = hash(aid + i, 131), mh2 = hash(aid + i, 139);
+        var mph = (u * (1.0 + 0.6 * mh2) + mh1) % 1;
+        var md = R * (0.98 - 0.78 * mph) * (0.72 + 0.30 * mh2);
+        var ma = mh1 * TAU + 0.28 * Math.sin(u * 7.0 + i);
+        var mmx = Math.cos(ma) * md, mmy = Math.sin(ma) * md * 0.43 - 10 * K - 22 * K * mph * mh2;
+        var mtail = (8 + 16 * mh2) * K;
+        var mal = (0.24 + 0.76 * Math.sin(PI * mph)) * motesA;
+        linePx(ctx, mmx + Math.cos(ma) * mtail, mmy + Math.sin(ma) * mtail * 0.43, mmx, mmy,
+          i % 3 === 0 ? NP_PAL.goldWhite : (i % 2 ? NP_PAL.pale : NP_PAL.gold), 0.76 * mal, 2);
+        fillRectSnap(ctx, mmx, mmy, i < 2 ? 4 : 2, i < 2 ? 4 : 2,
+          i % 4 === 0 ? NP_PAL.core : (i % 2 ? NP_PAL.goldHi : NP_PAL.whiteBlue), 0.86 * mal);
+      }
+    }
+
+    /* 2 - main body: star column, astral halo, upright holy sword */
+    if (pillarA > 0.004) drawNpStarPillar(ctx, swordX, yBase - 2 * K, yBase - lenFull * 1.16, (low ? 15 : 24) * K, pillarA, low, u, aid);
+    if (haloA > 0.004) drawNpHalo(ctx, swordX, haloCY, (50 + 8 * release) * K, rot, haloA * (low ? 0.94 : 1), low, aid);
+    if (swordA > 0.004) drawNpHolySword(ctx, swordX, yBase, len, swordA, low, charge, release, aid);
+
+    /* 3 - release instant: white-gold star flash, crossed lance flares, radial rays */
+    if (release > 0.004) {
+      var fa = (low ? 0.72 : 1) * release;
+      var fcx = swordX, fcy = haloCY - 8 * K;
+      var fr = (74 + 26 * release) * K * (low ? 0.82 : 1);
+      var nStar = 16, starPts = [], si;
+      for (si = 0; si < nStar; si++) {
+        var sa = si * TAU / nStar + 0.20;
+        var sr = si % 2 ? fr * 0.32 : (si % 4 === 0 ? fr : fr * 0.62);
+        starPts.push([fcx + Math.cos(sa) * sr, fcy + Math.sin(sa) * sr]);
+      }
+      poly(ctx, starPts, NP_PAL.goldHi, 0.46 * fa);
+      poly(ctx, [[fcx - fr * 1.88, fcy], [fcx, fcy - fr * 0.14], [fcx + fr * 1.88, fcy], [fcx, fcy + fr * 0.14]], NP_PAL.goldWhite, 0.90 * fa);
+      poly(ctx, [[fcx, fcy - fr * 1.26], [fcx + fr * 0.14, fcy], [fcx, fcy + fr * 1.26], [fcx - fr * 0.14, fcy]], NP_PAL.whiteBlue, 0.90 * fa);
+      var nPts = 8, cPts = [], ci;
+      for (ci = 0; ci < nPts; ci++) {
+        var ca2 = ci * TAU / nPts + 0.12;
+        var cr2 = ci % 2 ? fr * 0.19 : fr * 0.55;
+        cPts.push([fcx + Math.cos(ca2) * cr2, fcy + Math.sin(ca2) * cr2]);
+      }
+      poly(ctx, cPts, NP_PAL.core, 0.96 * fa);
+      var nr = low ? 6 : 12;
+      for (si = 0; si < nr; si++) {
+        var ra = si * TAU / nr + 0.10 + 0.16 * Math.sin(si * 1.7 + aid);
+        var rr0 = fr * (0.62 + 0.14 * hash(aid + si, 211));
+        var rr1 = rr0 + fr * (0.55 + 0.55 * hash(aid + si, 217));
+        linePx(ctx, fcx + Math.cos(ra) * rr0, fcy + Math.sin(ra) * rr0 * 0.62,
+          fcx + Math.cos(ra) * rr1, fcy + Math.sin(ra) * rr1 * 0.62,
+          si % 3 === 0 ? NP_PAL.core : (si % 2 ? NP_PAL.goldWhite : NP_PAL.pale), 0.82 * fa, 2);
+      }
+    }
+
+    /* 4 - environment reaction: broken shock waves, ground sparks, outward petals, starfall */
+    if (u > 0.17) {
+      var nW = low ? 1 : 2, wi;
+      for (wi = 0; wi < nW; wi++) {
+        var wq = clamp((u - (0.17 + wi * 0.06)) / (0.43 - wi * 0.04), 0, 1);
+        if (wq <= 0.002 || wq >= 0.998) continue;
+        var wr = R * (0.42 + 0.86 * easeOut(wq)) * (1 + wi * 0.12);
+        var wa = (1 - wq) * (1 - wq * 0.35) * 0.96;
+        ctx.save(); ctx.translate(0, 5 * K); ctx.scale(1, 0.43);
+        npBrokenRing(ctx, wr, rot * 1.3 + wi * 0.6, low ? 4 : 6, 0.09 + 0.04 * wq, wa, low);
+        ctx.restore();
+      }
+    }
+    if (envA > 0.004) {
+      var nSp = low ? 5 : 14, gp;
+      for (gp = 0; gp < nSp; gp++) {
+        var gh1 = hash(aid + gp, 611), gh2 = hash(aid + gp, 613), gh3 = hash(aid + gp, 617);
+        var ga = gp * TAU / nSp + 0.26 + 0.15 * (gh1 - 0.5);
+        var gr = R * (0.50 + 0.43 * gh2);
+        var gl = smooth(0.22 + 0.12 * gh1, 0.38 + 0.10 * gh2, u) * (1 - smooth(0.74, 0.93, u));
+        if (gl > 0.004) {
+          var gx = Math.cos(ga) * gr, gy = Math.sin(ga) * gr * 0.43 + 5 * K;
+          linePx(ctx, gx, gy, gx + Math.sin(ga) * 5 * K, gy - (8 + 17 * gh3) * K * gl,
+            gp % 2 ? NP_PAL.gold : NP_PAL.pale, 0.72 * gl, 2);
+          fillRectSnap(ctx, gx + Math.sin(ga) * 5 * K, gy - (8 + 17 * gh3) * K * gl, gp < 3 ? 4 : 2, gp < 3 ? 4 : 2,
+            gp % 3 === 0 ? NP_PAL.core : NP_PAL.goldHi, 0.86 * gl);
+        }
+      }
+      var nPetal = low ? 6 : 22, pt;
+      for (pt = 0; pt < nPetal; pt++) {
+        var ph1 = hash(aid + pt, 311), ph2 = hash(aid + pt, 313), ph3 = hash(aid + pt, 317);
+        var pStart = 0.18 + 0.24 * ph1;
+        var pQ = (u - pStart) / (0.44 + 0.22 * ph2);
+        if (pQ <= 0.002 || pQ >= 0.998) continue;
+        var pa = ph1 * TAU + (ph2 - 0.5) * 0.9;
+        var pr = R * (0.22 + 0.96 * easeOut(pQ)) * (0.68 + 0.36 * ph3);
+        var ppx = Math.cos(pa) * pr, ppy = Math.sin(pa) * pr * 0.43 + 2 * K - (14 + 30 * ph3) * K * pQ;
+        var pal = (1 - pQ) * (1 - 0.3 * pQ) * envA;
+        if (pt % 5 === 0) crystal(ctx, ppx, ppy, (6.5 + 3 * ph2) * K, (2.4 + 1.2 * ph3) * K, pa * 0.6, 0.90 * pal, low, pt % 10 === 0);
+        else if (pt % 3 === 0) starNode(ctx, ppx, ppy, (3.4 + 1.8 * ph3) * K, pa, 0.92 * pal, low, pt % 2 === 0, false);
+        else {
+          linePx(ctx, ppx + Math.cos(pa) * 5 * K, ppy + Math.sin(pa) * 5 * K * 0.43, ppx, ppy,
+            pt % 2 ? NP_PAL.gold : NP_PAL.pale, 0.58 * pal, 2);
+          fillRectSnap(ctx, ppx, ppy, pt < 4 ? 4 : 2, pt < 4 ? 4 : 2,
+            pt % 4 === 0 ? NP_PAL.core : (pt % 2 ? NP_PAL.goldHi : NP_PAL.whiteBlue), 0.90 * pal);
+        }
+      }
+    }
+    if (u > 0.44) {
+      var nF = low ? 4 : 12, fi;
+      for (fi = 0; fi < nF; fi++) {
+        var fh1 = hash(aid + fi, 521), fh2 = hash(aid + fi, 523), fh3 = hash(aid + fi, 541);
+        var fS = 0.43 + 0.22 * fh1, fK = (u - fS) / (0.985 - fS);
+        if (fK <= 0.002 || fK >= 0.998) continue;
+        var fx0 = (fh2 - 0.5) * R * 2.0 + Math.sin(u * 4 + fi) * 4 * K;
+        var fy0 = -R * 1.55 + fK * R * (1.42 + 0.30 * fh3);
+        var fAl = (1 - fK) * (1 - smooth(0.91, 1, u)) * 0.86;
+        linePx(ctx, fx0, fy0 - (fi % 2 ? 8 : 4) * K, fx0, fy0, fi % 2 ? NP_PAL.pale : NP_PAL.gold, 0.58 * fAl, 2);
+        fillRectSnap(ctx, fx0, fy0, fi < 2 ? 4 : 2, fi < 2 ? 4 : 2,
+          fi % 3 === 0 ? NP_PAL.core : (fi % 2 ? NP_PAL.goldHi : NP_PAL.pale), 0.88 * fAl);
+      }
+    }
+
+    /* 5 - afterglow: ghost sword, broken halo fragments, rising motes */
+    if (afterA > 0.004) {
+      drawNpHolySword(ctx, swordX, yBase, lenFull, afterA * (low ? 0.16 : 0.20), low, 1, 0, aid);
+      linePx(ctx, swordX, yBase - lenFull * 0.14, swordX, yBase - lenFull * 0.98, NP_PAL.goldWhite, 0.58 * afterA, 2);
+      linePx(ctx, swordX, yBase - lenFull * 0.20, swordX, yBase - lenFull * 0.84, NP_PAL.core, 0.82 * afterA, 2);
+      ctx.save(); ctx.translate(swordX, haloCY);
+      npBrokenRing(ctx, (51 + (u - 0.8) * 12) * K, rot * 1.25, low ? 3 : 5, low ? 0.20 : 0.14, 0.54 * afterA, low);
+      npBrokenRing(ctx, (36 + (u - 0.8) * 8) * K, -rot * 0.9, 3, 0.24, 0.38 * afterA, low);
+      ctx.restore();
+      var nA = low ? 4 : 12, ai;
+      for (ai = 0; ai < nA; ai++) {
+        var ah1 = hash(aid + ai, 821), ah2 = hash(aid + ai, 823), ah3 = hash(aid + ai, 827);
+        var ak = smooth(0.72 + 0.08 * ah1, 0.985, u);
+        var ay = yBase - (14 + 148 * ah2) - (16 + 26 * ah3) * ak;
+        var ax = swordX + (ah1 - 0.5) * lenFull * 0.64 + Math.sin(u * 5.0 + ai * 1.7) * 4 * K;
+        var al = afterA * (0.58 + 0.38 * ah2);
+        if (ai % 4 === 0) crystal(ctx, ax, ay, (5.2 + 2.2 * ah3) * K, 2.2 * K, 0.25, al, low, true);
+        else fillRectSnap(ctx, ax, ay, ai < 3 ? 4 : 2, ai < 3 ? 4 : 2,
+          ai % 3 === 0 ? NP_PAL.core : (ai % 2 ? NP_PAL.goldHi : NP_PAL.pale), al);
+      }
+    }
+
+    ctx.restore();
+    drawNpPlate(ctx, NP_SPEC, smooth(0.06, 0.18, u) * (1 - smooth(0.84, 0.96, u)), low);
+  }
+
+  /* ================================================================== */
+  /* 9) ward.ringNp - Around Caliburn NP or compact star-shield          */
   /* ================================================================== */
   function ward(ctx, fx, u, low, state, env) {
     if (!ctx || !fx) return false;
     u = clamp(+u || 0, 0, 1); low = !!low;
     var R = +fx.radius; if (!(R > 10)) R = 112;
+    if (R >= 100 && isFinite(fx.start) && isFinite(fx.end) && fx.end - fx.start >= 1.2) {
+      return drawCastoriaNp(ctx, fx, u, low);
+    }
     var ox = +fx.x, oy = +fx.y; if (!isFinite(ox)) ox = 0; if (!isFinite(oy)) oy = 0;
     var ph = seedOf(fx), dir = sweepSign(fx);
     var big = R >= 90;
@@ -1511,6 +1968,9 @@
   });
 
   root.AllFXHeroes = root.AllFXHeroes || {};
-  root.AllFXHeroes.castoria = { draw: draw, routeIds: routeIds, COL: C, CFG: CFG };
+  root.AllFXHeroes.castoria = {
+    draw: draw, routeIds: routeIds, COL: C, CFG: CFG,
+    np: { spec: NP_SPEC, palette: NP_PAL, stages: ['starSeal', 'starFlash', 'holySword', 'starSea', 'afterglow'], low: 'keeps seal, sword, halo, flash, plate' }
+  };
   if (typeof module !== 'undefined' && module.exports) module.exports = root.AllFXHeroes.castoria;
 })(typeof window !== 'undefined' ? window : globalThis);

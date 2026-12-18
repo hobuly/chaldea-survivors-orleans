@@ -17,6 +17,14 @@
     tone: '#faa8c9', rose: '#fdd7e6', rim: '#ffffff', cream: '#fef6ee',
     core: '#fcf0c5', gold: '#e3ba6b', goldHi: '#fbe8b0', accent: '#e9dbec'
   };
+  /* Guillotine Breaker prism ramps: glass white / cyan / rose / violet / gold. */
+  var PR = {
+    ice: '#effcff', pale: '#c5eeff', cyan: '#6ed4ff', sky: '#a8e9ff', pink: '#ff9dcc',
+    rose: '#ffd1e8', violet: '#c5a2ff', gold: '#ffe3a1', white: '#ffffff',
+    edge: '#463362', deep: '#2b183e', amber: '#ffb765'
+  };
+  /* Cast-shared NP nameplate spec: EN / CN+cast / border gold / pale name / id / NP name. */
+  var NP_SPEC = { en: 'GUILLOTINE BREAKER', sub: '断头台破坏者  ·  MARIE ANTOINETTE', gold: '#ffc9e0', pale: '#fff3fb', name: 'marie', np: 'Guillotine Breaker' };
 
   /* ---------- deterministic helpers ---------- */
   function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
@@ -563,11 +571,19 @@
   }
 
   /* ======================================================================
-   * marie.horse.line — R/SR white horse run (width 54-78, 0.65-1.5s)
+   * marie.horse.line — R/SR white horse run (width 54-78, 0.65-1.5s); NP tier is gated in drawHorseRun
    * horse silhouette + mane wake + petal road, no solid ribbon.
    * ==================================================================== */
-  function drawHorseRun(ctx, fx, u, low) {
+  function drawHorseRun(ctx, fx, u, low, state) {
     if (u >= 0.9995) return;
+    var rawW = num(fx.width, 65);
+    /* NP crystal tier: the 3 NP horse events are the only width-65 horse lines fired within
+     * 0.80s of the leader's NP cast (NP starts them at +0.10/+0.28/+0.46s, each lasts 0.25s).
+     * Skill/attack horse events use the same width, so width alone cannot select the NP. */
+    var lead = state && state.party && state.party[0];
+    var npCast = !!(lead && lead.npAt != null && isFinite(state.time) &&
+      state.time - lead.npAt >= -0.05 && state.time - lead.npAt <= 0.80);
+    if (rawW >= 58 && rawW <= 72 && npCast) { drawCrystalHorseRun(ctx, fx, u, low); return; }
     var g = geometry(fx), L = g.L, aid = g.aid;
     var w = clamp(num(fx.width, 65), 12, 120);
     var hw = w / 2;
@@ -821,63 +837,610 @@
   }
 
   /* ======================================================================
-   * marie.bloom.ringNp — NP 愿百合王冠荣光永在 (r >= 450, 2.6s)
-   * layered crown-petals in three annular bands + crown lilies, never a filled flower disc.
+   * Guillotine Breaker NP shared pieces: cast-shared plate + bounded prism flash
+   * ==================================================================== */
+  /* ================================================================== */
+  /* Cast-shared NP nameplate + bounded screen-centre release flash.      */
+  /* Same geometry / type stack as artoria/alter/castoria/jalter/kiyohime */
+  /* /elizabeth: 1024-space top-centre, Georgia EN + Microsoft YaHei sub. */
+  /* ================================================================== */
+  function fillDiamond(ctx, x, y, rx, ry, color, alpha) {
+    if (alpha <= 0.004 || rx <= 0.2) return;
+    ctx.beginPath();
+    ctx.moveTo(snap(x), snap(y - ry));
+    ctx.lineTo(snap(x + rx), snap(y));
+    ctx.lineTo(snap(x), snap(y + ry));
+    ctx.lineTo(snap(x - rx), snap(y));
+    ctx.closePath();
+    ctx.fillStyle = color; ctx.globalAlpha = clamp(alpha, 0, 1); ctx.fill();
+  }
+
+  function plateText(ctx, text, cx, y, spacing) {
+    var chars = String(text).split(''), i, ws = [], total = 0, w;
+    for (i = 0; i < chars.length; i++) {
+      w = (ctx.measureText ? ctx.measureText(chars[i]).width : 10);
+      ws.push(w); total += w + (i ? spacing : 0);
+    }
+    var x = cx - total / 2;
+    ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+    for (i = 0; i < chars.length; i++) { ctx.fillText(chars[i], x, y); x += ws[i] + spacing; }
+  }
+
+  function drawNpPlate(ctx, spec, alpha, low) {
+    if (!ctx || alpha <= 0.004 || typeof ctx.fillText !== 'function') return;
+    var cw = (ctx.canvas && +ctx.canvas.width) || 1024, ch = (ctx.canvas && +ctx.canvas.height) || 576;
+    var w = Math.min(456, cw - 72), h = 64, x = Math.round((cw - w) / 2), y = Math.round(ch * 0.085);
+    var cx = x + w / 2, cy = y + h / 2;
+    ctx.save();
+    if (ctx.setTransform) ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalCompositeOperation = 'source-over'; ctx.setLineDash([]); ctx.globalAlpha = clamp(alpha, 0, 1);
+    ctx.fillStyle = 'rgba(10, 9, 10, 0.84)';
+    ctx.beginPath();
+    ctx.moveTo(x + 16, y); ctx.lineTo(x + w - 16, y); ctx.lineTo(x + w, y + 16);
+    ctx.lineTo(x + w, y + h - 16); ctx.lineTo(x + w - 16, y + h); ctx.lineTo(x + 16, y + h);
+    ctx.lineTo(x, y + h - 16); ctx.lineTo(x, y + 16); ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = spec.gold; ctx.lineWidth = 2; ctx.beginPath();
+    ctx.moveTo(x + 18, y + 2); ctx.lineTo(x + w - 18, y + 2);
+    ctx.moveTo(x + 18, y + h - 2); ctx.lineTo(x + w - 18, y + h - 2);
+    ctx.moveTo(x + 4, y + 18); ctx.lineTo(x + 4, y + h - 18);
+    ctx.moveTo(x + w - 4, y + 18); ctx.lineTo(x + w - 4, y + h - 18);
+    ctx.stroke();
+    ctx.globalAlpha = 0.72 * alpha; ctx.strokeStyle = spec.pale; ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(x + 26, y + 8); ctx.lineTo(x + w - 26, y + 8);
+    ctx.moveTo(x + 26, y + h - 8); ctx.lineTo(x + w - 26, y + h - 8);
+    ctx.stroke();
+    ctx.globalAlpha = alpha;
+    fillDiamond(ctx, x + 32, cy, 11, 11, spec.gold, 0.95);
+    fillDiamond(ctx, x + 32, cy, 5.5, 12, spec.pale, 0.95);
+    fillDiamond(ctx, x + 32, cy, 2.5, 5, '#ffffff', 1);
+    fillDiamond(ctx, x + w - 32, cy, 7, 7, spec.gold, 0.82);
+    fillDiamond(ctx, x + w - 32, cy, 2.5, 2.5, '#ffffff', 0.95);
+    ctx.fillStyle = spec.pale; ctx.globalAlpha = alpha;
+    ctx.font = '700 ' + (String(spec.en).length > 13 ? 20 : 24) + 'px Georgia, "Times New Roman", serif';
+    plateText(ctx, spec.en, cx, y + 25, 3.0);
+    ctx.fillStyle = spec.gold;
+    ctx.font = '600 12px "Microsoft YaHei", "Yu Gothic", "Noto Sans SC", sans-serif';
+    plateText(ctx, spec.sub, cx, y + 46, 1.1);
+    fillDiamond(ctx, cx, y + 2, 4, 4, spec.gold, 0.96);
+    fillDiamond(ctx, cx, y + h - 2, 3, 3, spec.gold, 0.90);
+    ctx.restore();
+  }
+
+  /* Bounded screen-centre release flash (canvas space): no full-screen wash, low tier keeps ~half. */
+  function centerFlash(ctx, alpha, k, low, spec) {
+    if (alpha <= 0.004) return;
+    var cw = (ctx.canvas && +ctx.canvas.width) || 1024, ch = (ctx.canvas && +ctx.canvas.height) || 576;
+    var cx = cw * 0.5, cy = ch * 0.5;
+    var W = Math.min(cw * (0.30 + 0.24 * k), cw * 0.62), H = Math.min(ch * (0.16 + 0.16 * k), ch * 0.44);
+    ctx.save();
+    if (ctx.setTransform) ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.fillStyle = spec.pale || '#fff';
+    ctx.globalAlpha = clamp(alpha * (low ? 0.30 : 0.62), 0, 1);
+    ctx.fillRect(snap(cx - W * 0.5), snap(cy - H * 0.5), Math.round(W / 2) * 2, Math.round(H / 2) * 2);
+    ctx.fillStyle = '#ffffff';
+    ctx.globalAlpha = clamp(alpha * (low ? 0.22 : 0.50), 0, 1);
+    var w2 = W * 0.42, h2 = H * 0.34;
+    ctx.fillRect(snap(cx - w2 * 0.5), snap(cy - h2 * 0.5), Math.round(w2 / 2) * 2, Math.round(h2 / 2) * 2);
+    var sw = Math.min(cw * 0.86, cw * (0.5 + 0.3 * k)), sh = Math.max(4, Math.round((low ? 6 : 10) * (1 - 0.4 * k) / 2) * 2);
+    ctx.globalAlpha = clamp(alpha * (low ? 0.20 : 0.46), 0, 1);
+    ctx.fillStyle = spec.gold || '#fff';
+    ctx.fillRect(snap(cx - sw * 0.5), snap(cy - sh * 0.5), Math.round(sw / 2) * 2, sh);
+    ctx.restore();
+  }
+
+  /* Bounded prism release flash: normal = rainbow radial core + 8-point star; low = flat core. */
+  function npFlash(ctx, x, y, R, k, low) {
+    if (k <= 0.01) return;
+    k = clamp(k, 0, 1);
+    var rr = R * (0.50 + 0.60 * k), st = rr * (low ? 0.72 : 0.92), i, aa, ca, sa;
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    if (!low) {
+      var gr = ctx.createRadialGradient(x, y, 0, x, y, rr);
+      gr.addColorStop(0, 'rgba(255,255,255,1)');
+      gr.addColorStop(0.15, 'rgba(255,209,232,0.92)');
+      gr.addColorStop(0.29, 'rgba(255,227,161,0.88)');
+      gr.addColorStop(0.43, 'rgba(168,233,255,0.84)');
+      gr.addColorStop(0.57, 'rgba(197,162,255,0.78)');
+      gr.addColorStop(0.76, 'rgba(255,157,204,0.34)');
+      gr.addColorStop(1, 'rgba(43,24,62,0)');
+      ctx.fillStyle = gr; ctx.globalAlpha = clamp(k * 0.92, 0, 1);
+      ctx.beginPath(); ctx.arc(x, y, rr, 0, TAU); ctx.fill();
+    } else {
+      ctx.fillStyle = '#ffffff'; ctx.globalAlpha = clamp(k * 0.42, 0, 1);
+      ctx.beginPath(); ctx.arc(x, y, rr * 0.40, 0, TAU); ctx.fill();
+      ctx.fillStyle = PR.sky; ctx.globalAlpha = clamp(k * 0.24, 0, 1);
+      ctx.beginPath(); ctx.arc(x, y, rr * 0.78, 0, TAU); ctx.fill();
+    }
+    ctx.fillStyle = '#ffffff'; ctx.globalAlpha = clamp(k * (low ? 0.60 : 0.92), 0, 1);
+    ctx.beginPath();
+    ctx.moveTo(x, y - st); ctx.lineTo(x + st * 0.07, y - st * 0.07); ctx.lineTo(x + st, y); ctx.lineTo(x + st * 0.07, y + st * 0.07);
+    ctx.lineTo(x, y + st); ctx.lineTo(x - st * 0.07, y + st * 0.07); ctx.lineTo(x - st, y); ctx.lineTo(x - st * 0.07, y - st * 0.07);
+    ctx.closePath(); ctx.fill();
+    if (!low) {
+      for (i = 0; i < 4; i++) {
+        aa = i * TAU / 4 + PI / 4; ca = Math.cos(aa); sa = Math.sin(aa);
+        linePx(ctx, x + ca * st * 0.16, y + sa * st * 0.16, x + ca * st * 0.74, y + sa * st * 0.74, i % 2 ? PR.rose : PR.cyan, k * 0.70, 2);
+      }
+    }
+    ctx.restore();
+  }
+
+  /* Faceted glass shard: deep edge hull, ice/rose/cyan/violet facets, white edge + tip. */
+  function glassShard(ctx, x, y, len, wid, ang, a, lowq, seed) {
+    if (a <= 0.004 || len < 2) return;
+    ctx.save();
+    ctx.translate(snap(x), snap(y));
+    ctx.rotate(ang);
+    var tipX = len, midX = len * 0.30, back = -len * 0.30, w2 = wid * 0.5;
+    fillPts(ctx, [back, -w2, midX, -w2, tipX, 0, midX, w2, back, w2], PR.edge, a);
+    fillPts(ctx, [midX * 0.2, -w2 * 0.70, midX, -w2 * 0.70, tipX * 0.94, 0, midX, 0], seed % 3 === 0 ? PR.rose : PR.ice, a * 0.95);
+    fillPts(ctx, [midX * 0.2, 0, midX, 0, tipX * 0.94, 0, midX, w2 * 0.70, midX * 0.2, w2 * 0.70], seed % 3 === 1 ? PR.violet : (seed % 3 === 2 ? PR.cyan : PR.gold), a * 0.88);
+    if (!lowq) {
+      linePx(ctx, midX * 0.2, -w2 * 0.70, tipX * 0.94, 0, PR.white, a, 2);
+      px(ctx, tipX - 4, -1, 4, 2, PR.white, a);
+    }
+    ctx.restore();
+  }
+
+  /* ---------- NP crystal horse: glass body, prism facets, gold lily caparison, crown + spire ---------- */
+  function drawGlassHorse(ctx, hx, hy, S, u, low, a, aid) {
+    ctx.save();
+    ctx.translate(snap(hx), snap(hy));
+    ctx.scale(S, S);
+    var i, j, t, pts, tailCols = [PR.rose, PR.gold, PR.cyan, PR.violet], maneCols = [PR.white, PR.rose, PR.cyan, PR.gold];
+    /* prism tail: 4 crystal ribbons, white cores, gold tips */
+    for (i = 0; i < (low ? 2 : 3); i++) {
+      pts = [-28, -13 + i * 3];
+      for (j = 1; j <= 9; j++) {
+        t = j / 9;
+        pts.push(-28 - t * (62 + i * 13), -13 + i * 3 + 12 * Math.sin(t * 4.6 + i * 1.35 - u * 13) * (0.28 + 0.72 * t) - t * 9);
+      }
+      strokePath(ctx, pts, 8, PR.edge, a * 0.9);
+      strokePath(ctx, pts, i === 0 ? 5 : 4, tailCols[i], a);
+      if (i === 0) strokePath(ctx, pts.slice(8), 2, PR.white, a);
+      if (!low) px(ctx, pts[pts.length - 2] - 2, pts[pts.length - 1] - 2, 4, 3, PR.white, a);
+    }
+    /* far legs: glass pale, gold hooves */
+    poly(ctx, [12, 3, 18, 5, 20, 12, 18, 25, 13, 25, 12, 13, 8, 6], PR.pale, a * 0.9, PR.edge, 4);
+    poly(ctx, [-29, 1, -22, -1, -31, 9, -28, 19, -32, 25, -38, 22, -37, 13, -34, 5, -30, 0], PR.pale, a * 0.9, PR.edge, 4);
+    px(ctx, 13, 24, 6, 3, PR.gold, a); px(ctx, -37, 23, 7, 3, PR.gold, a);
+    /* barrel: ice-white glass with prism facet triangles */
+    poly(ctx, [-31, -8, -27, -20, -13, -26, 3, -27, 19, -22, 27, -14, 27, -6, 20, 1, 4, 4, -12, 4, -24, 2, -32, -2], PR.ice, a, PR.edge, 5);
+    poly(ctx, [-26, -4, -8, -2, -16, 3, -30, 0], PR.cyan, a * 0.62, null, 0);
+    poly(ctx, [-10, -21, 8, -25, 2, -8, -12, -10], PR.violet, a * 0.48, null, 0);
+    poly(ctx, [10, -22, 24, -14, 18, -3, 4, -6, 2, -16], PR.rose, a * 0.56, null, 0);
+    poly(ctx, [-24, 2, -11, 3, 5, 2, 19, -2, 26, -8, 20, 1, 4, 4, -12, 4, -24, 2], PR.pale, a * 0.85, null, 0);
+    strokePath(ctx, [-27, -20, -13, -26, 3, -27, 19, -22], 3, PR.white, a);
+    if (!low) {
+      px(ctx, -15, -18, 4, 2, PR.white, a * 0.95);
+      px(ctx, -3, -22, 2, 2, PR.gold, a * 0.9);
+      px(ctx, 9, -19, 4, 2, PR.white, a * 0.95);
+      px(ctx, -22, -10, 2, 2, PR.cyan, a * 0.85);
+      px(ctx, 1, -12, 2, 2, PR.rose, a * 0.85);
+    }
+    /* caparison: rose glass cloth, gold border, white lily diamond */
+    poly(ctx, [-8, -25, 8, -27, 13, -16, 7, -7, -8, -9, -14, -17], PR.pink, a, PR.edge, 4);
+    poly(ctx, [-6, -22, 6, -24, 9, -17, 5, -12, -6, -13, -10, -17], PR.rose, a * 0.95, null, 0);
+    strokePath(ctx, [-7, -23, 7, -25, 11, -16], 2, PR.gold, a);
+    strokePath(ctx, [-6, -13, 5, -12, 9, -17], 2, PR.gold, a * 0.9);
+    diamond(ctx, 0, -18, 7, 10, PR.ice, a, PR.edge);
+    px(ctx, -1, -20, 2, 2, PR.white, a);
+    px(ctx, -3, -19, 2, 2, PR.gold, a);
+    /* near legs + glass facets + hooves */
+    poly(ctx, [19, -3, 27, -2, 37, 6, 45, 16, 43, 23, 36, 22, 28, 13, 17, 5], PR.ice, a, PR.edge, 4);
+    poly(ctx, [-15, 2, -8, 0, -1, 9, 0, 19, -4, 26, -11, 25, -8, 16, -13, 7, -19, 2], PR.ice, a, PR.edge, 4);
+    poly(ctx, [30, 8, 37, 14, 43, 18, 42, 22, 36, 21, 29, 13], PR.cyan, a * 0.62, null, 0);
+    poly(ctx, [45, 16, 43, 23, 36, 22, 38, 17], PR.violet, a * 0.55, null, 0);
+    strokePath(ctx, [20, -2, 28, 0, 37, 7], 2, PR.white, a);
+    px(ctx, 42, 22, 7, 3, PR.gold, a); px(ctx, -11, 25, 7, 3, PR.gold, a);
+    px(ctx, 43, 21, 2, 2, PR.white, a); px(ctx, -10, 24, 2, 2, PR.white, a);
+    /* neck + head (glass) with violet/rose facets */
+    poly(ctx, [4, -22, 10, -34, 18, -44, 27, -50, 37, -50, 46, -45, 51, -38, 51, -32, 47, -28, 41, -31, 34, -31, 27, -27, 21, -17, 14, -8, 6, -10], PR.ice, a, PR.edge, 5);
+    poly(ctx, [14, -34, 18, -44, 27, -50, 34, -50, 28, -40, 22, -30, 16, -24], PR.violet, a * 0.42, null, 0);
+    poly(ctx, [25, -27, 34, -31, 41, -31, 47, -28, 51, -32, 49, -24, 41, -22, 32, -22, 22, -16, 16, -10, 8, -12, 15, -20], PR.rose, a * 0.85, null, 0);
+    strokePath(ctx, [10, -34, 18, -44, 27, -50, 37, -50, 46, -45], 3, PR.white, a);
+    diamond(ctx, 17, -19, 8, 12, PR.ice, a, PR.edge);
+    px(ctx, 15, -20, 2, 2, PR.gold, a);
+    /* ears */
+    poly(ctx, [24, -49, 25, -61, 31, -51], PR.ice, a, PR.edge, 3);
+    poly(ctx, [34, -51, 38, -61, 42, -49], PR.ice, a, PR.edge, 3);
+    px(ctx, 26, -57, 2, 4, PR.pink, a); px(ctx, 37, -57, 2, 4, PR.pink, a);
+    /* crystal spire (horn) on the forehead, gold collar, cyan/white facets */
+    poly(ctx, [44, -48, 62, -82, 50, -50], PR.edge, a);
+    poly(ctx, [45, -49, 60, -79, 53, -56], PR.cyan, a * 0.9);
+    poly(ctx, [53, -56, 60, -79, 56, -52], PR.white, a * 0.92);
+    linePx(ctx, 46, -50, 58, -74, PR.gold, a * 0.9, 2);
+    if (!low) {
+      px(ctx, 61, -82, 4, 4, PR.white, a);
+      linePx(ctx, 54, -68, 66, -76, PR.rose, a * 0.7, 2);
+      linePx(ctx, 50, -62, 60, -86, PR.cyan, a * 0.65, 2);
+    }
+    /* eye + nostril + gold bridle */
+    px(ctx, 37, -43, 5, 5, PR.edge, a);
+    px(ctx, 38, -42, 3, 3, PR.cyan, a);
+    px(ctx, 39, -42, 2, 2, PR.white, a);
+    px(ctx, 48, -33, 3, 3, PR.edge, a);
+    linePx(ctx, 30, -51, 41, -37, PR.gold, a, 2);
+    linePx(ctx, 41, -37, 50, -32, PR.gold, a, 2);
+    linePx(ctx, 43, -29, 51, -35, PR.gold, a, 2);
+    px(ctx, 37, -37, 2, 2, PR.gold, a);
+    /* mane: 5 glass S ribbons cycling white/rose/cyan/gold/violet, white cores, gold tips */
+    for (i = 0; i < (low ? 3 : 4); i++) {
+      var mx = 33 - i * 4.2, my = -51 + i * 2.3;
+      var len = 52 + i * 15;
+      pts = [mx, my];
+      for (j = 1; j <= 9; j++) {
+        t = j / 9;
+        pts.push(mx - t * len, my + (i - 2) * 2.0 + 10 * Math.sin(t * 5.5 + i * 1.17 - u * 15) * (0.25 + 0.75 * t) - t * 4);
+      }
+      strokePath(ctx, pts, i < 2 ? 7 : 6, PR.edge, a * 0.9);
+      strokePath(ctx, pts, i < 2 ? 4 : 3, maneCols[i], a);
+      if (!low && i < 3) {
+        strokePath(ctx, pts.slice(8), 2, PR.white, a * 0.9);
+        px(ctx, pts[pts.length - 2] - 1, pts[pts.length - 1] - 2, 4, 2, PR.gold, a);
+        px(ctx, mx - len * 0.52, my + (i - 2) * 2.0 + 5 * Math.sin(2.9 + i * 1.17 - u * 15), 2, 2, PR.white, a * 0.85);
+      }
+    }
+    /* forelock + floating gold lily crown above the brow */
+    strokePath(ctx, [34, -50, 27, -56, 20, -54, 14, -49], 5, PR.edge, a * 0.9);
+    strokePath(ctx, [34, -50, 27, -56, 20, -54, 14, -49], 2.5, PR.white, a);
+    px(ctx, 19, -55, 2, 2, PR.white, a);
+    var crX = 32, crY = -66 + 2 * Math.sin(u * 7 + aid);
+    poly(ctx, [crX - 15, crY + 5, crX - 12, crY - 6, crX - 6, crY + 1, crX, crY - 11, crX + 6, crY + 1, crX + 12, crY - 6, crX + 15, crY + 5], PR.gold, a * 0.96, PR.edge, 2);
+    poly(ctx, [crX - 2, crY - 1, crX, crY - 8, crX + 2, crY - 1, crX, crY + 3], PR.ice, a, PR.edge, 1);
+    px(ctx, crX - 1, crY - 1, 2, 2, PR.white, a);
+    if (!low) {
+      var hk = 1 - smooth(0, 0.22, u);
+      star4(ctx, 50, -49, 6 + 4 * hk, PR.white, a * (0.6 + 0.4 * hk), 0.2, false);
+      linePx(ctx, 44, -44, 62, -58, PR.rose, a * 0.55, 2);
+      linePx(ctx, 46, -38, 66, -40, PR.cyan, a * 0.5, 2);
+    }
+    /* hoof sparks */
+    for (i = 0; i < (low ? 2 : 6); i++) {
+      t = frac(u * 1.35 + hash(i, aid + 41));
+      px(ctx, -18 - t * 42 - i * 4, 25 + t * 9 + (i % 2) * 3, 2, 2, i % 2 ? PR.gold : PR.white, a * (0.9 - 0.6 * t));
+    }
+    ctx.restore();
+  }
+
+  /* ======================================================================
+   * marie.horse.line NP tier (raw width 58..72 AND leader.npAt within -0.05..0.80s) — crystal horse
+   * prism wake, glass road, petals/shards, leading star, crown/spire horse.
+   * ==================================================================== */
+  function drawCrystalHorseRun(ctx, fx, u, low) {
+    if (u >= 0.9995) return;
+    var g = geometry(fx), L = g.L, aid = g.aid;
+    var w = clamp(num(fx.width, 65), 40, 80), hw = w / 2;
+    var Sb = clamp(Math.min(w / 65, L / 180), 0.72, 1.06);
+    var S = Sb * 1.42;
+    var life = (0.55 + 0.45 * smooth(0, 0.035, u)) * (1 - 0.62 * smooth(0.72, 1, u)) * endFade(u);
+    if (life <= 0.004) return;
+    var prog = easeOut(clamp(u / 0.42, 0, 1), 2.3);
+    var hx = 48 * S + Math.max(8, L - 110 * S) * (0.10 + 0.90 * prog);
+    if (hx > L - 64 * S) hx = Math.max(48 * S, L - 64 * S);
+    ctx.save();
+    ctx.translate(snap(g.ox), snap(g.oy));
+    ctx.rotate(g.ang);
+    ctx.globalCompositeOperation = 'source-over';
+    var tailX = Math.max(0, hx - (150 * S + 120));
+    var i, j, t, k, x, y, wave, pts, lanes = low ? 2 : 3;
+    var wakeCols = [PR.white, PR.rose, PR.cyan];
+    /* 1) prism wake: 5 S ribbons (low 2), deep edge + colored body + white core */
+    for (i = 0; i < lanes; i++) {
+      pts = [];
+      for (j = 0; j <= 14; j++) {
+        t = j / 14; x = tailX + (hx - 26 * S - tailX) * t;
+        wave = Math.sin(x * 0.045 - u * 15 + aid * 0.4 + i * 0.9) * hw * 0.32 * t + (i - (lanes - 1) / 2) * hw * (0.26 + 0.44 * t);
+        pts.push(x, wave);
+      }
+      strokePath(ctx, pts, i === 0 ? 6 : 5, PR.edge, life * 0.68);
+      strokePath(ctx, pts, i === 0 ? 3.2 : 2.4, wakeCols[i % 3], life * (0.95 - i * 0.06));
+      if (i === 0 && !low) strokePath(ctx, pts.slice(14), 2, PR.white, life);
+    }
+    /* 2) skewed refraction beams behind the wake */
+    if (!low) {
+      for (i = 0; i < 2; i++) {
+        var bx0 = tailX + (hx - tailX) * (0.16 + i * 0.20), by0 = -hw * (0.5 + i * 0.28) + 6;
+        linePx(ctx, bx0, by0 + 10, bx0 + 70 * S, by0 - 8, i === 0 ? PR.cyan : (i === 1 ? PR.gold : PR.rose), life * 0.48, 2);
+        linePx(ctx, bx0 + 18, by0 + 12, bx0 + 88 * S, by0 - 6, PR.white, life * 0.42, 2);
+      }
+    }
+    /* 3) crystal road: glass spikes scattered under the line */
+    var nSpk = low ? 2 : 5;
+    for (i = 0; i < nSpk; i++) {
+      k = frac(u * 0.9 + (i + 0.5) / nSpk);
+      x = tailX + (hx - tailX) * k;
+      glassShard(ctx, x, hw * 0.95, (10 + 8 * hash(i, aid + 11)) * S, 4, -0.35, life * (0.75 - 0.45 * k), low, i + aid);
+    }
+    /* 4) petals + shards trailing behind the hooves */
+    for (i = 0; i < (low ? 2 : 9); i++) {
+      k = frac(u * 1.15 + hash(i, aid + 21));
+      x = hx - 30 * S - k * (170 * S + 50 * hash(i, aid + 23));
+      y = (hash(i, aid + 25) - 0.5) * hw * 2.6 + Math.sin(k * 5 + i) * 6 - k * 5;
+      if (low) px(ctx, x - 1, y, 2, 2, i % 2 ? PR.white : PR.rose, life * (1 - k * 0.72));
+      else if (i % 3 === 0) glassShard(ctx, x, y, 9 + 5 * hash(i, aid + 27), 3.2, k * 2.2 + i, life * (1 - k * 0.7) * 0.9, false, i + aid + 3);
+      else petal(ctx, x, y, 6 + 4 * hash(i, aid + 29), 3, k * 3 + i, 0.28, i % 2 ? PR.rose : COL.rose, COL.tone, PR.white, life * (1 - k * 0.7) * 0.95, true, i + aid);
+    }
+    /* 5) leading prism star + cross needles */
+    var hk = 1 - smooth(0, 0.24, u);
+    if (hk > 0.01) {
+      var sx = hx + 62 * S, sy = -78 * S;
+      star4(ctx, sx, sy, (9 + 5 * hk) * S, PR.white, life * (0.55 + 0.45 * hk), 0, low);
+      if (!low) {
+        linePx(ctx, sx - 16, sy, sx + 16, sy, PR.rose, life * 0.75 * hk, 2);
+        linePx(ctx, sx, sy - 14, sx, sy + 14, PR.cyan, life * 0.75 * hk, 2);
+      }
+    }
+    /* 6) the crystal horse itself */
+    drawGlassHorse(ctx, hx, 0, S, u, low, life, aid);
+    ctx.restore();
+    /* screen-space cast nameplate: with the ring + 3 staggered horses it stays up from t=0.01 to t~0.72s */
+    drawNpPlate(ctx, NP_SPEC, smooth(0.02, 0.10, u) * (1 - smooth(0.88, 1, u)), low);
+  }
+
+  /* ---------- floating lily crown: gold band, 5/3 glass prongs, jewel lilies ---------- */
+  function lilyCrown(ctx, cx, cy, w, h, a, low, u, aid) {
+    if (a <= 0.012) return;
+    var prongN = low ? 3 : 5, i, xs, x, bandY, hh, bw, liN;
+    ctx.save();
+    ctx.translate(snap(cx), snap(cy));
+    /* band ellipse arc (top half): deep edge, gold body, white highlight */
+    arcStroke(ctx, 0, h * 0.28, w * 0.50, PI, TAU, 15, PR.edge, a * 0.95);
+    arcStroke(ctx, 0, h * 0.28, w * 0.50, PI, TAU, 10, PR.gold, a * 0.97);
+    arcStroke(ctx, 0, h * 0.28, w * 0.50, PI * 1.06, TAU - PI * 0.06, 3, PR.white, a * 0.9);
+    /* prongs */
+    for (i = 0; i < prongN; i++) {
+      xs = (i / (prongN - 1)) * 2 - 1;
+      x = xs * w * 0.42;
+      bandY = h * 0.28 - h * 0.30 * Math.sqrt(Math.max(0, 1 - xs * xs));
+      hh = h * (0.98 - 0.32 * Math.abs(xs));
+      bw = Math.max(4, w * 0.032);
+      poly(ctx, [x - bw, bandY + 2, x - bw * 0.35, bandY - hh * 0.5, x, bandY - hh, x + bw * 0.35, bandY - hh * 0.5, x + bw, bandY + 2], PR.edge, a);
+      poly(ctx, [x - bw + 2, bandY, x - 1, bandY - hh * 0.5, x, bandY - hh + 5, x + 1, bandY - hh * 0.5, x + bw - 2, bandY], PR.gold, a * 0.97);
+      linePx(ctx, x, bandY - hh * 0.8, x, bandY - 2, PR.white, a * 0.85, 2);
+      diamond(ctx, x, bandY - hh - 4, low ? 6 : 8, low ? 10 : 13, Math.abs(xs) < 0.01 ? PR.ice : PR.rose, a, PR.edge);
+      px(ctx, x - 1, bandY - hh - 4, 2, 2, PR.white, a);
+    }
+    /* jewel lilies riding the band */
+    liN = low ? 1 : 3;
+    for (i = 0; i < liN; i++) {
+      xs = liN === 1 ? 0 : (i / (liN - 1)) * 2 - 1;
+      x = xs * w * 0.30;
+      var ly = h * 0.28 - h * 0.30 * Math.sqrt(Math.max(0, 1 - xs * xs * 0.85)) + h * 0.10;
+      lily(ctx, x, ly, w * (i === 1 && liN === 3 ? 0.115 : 0.080), 0.55 + 0.45 * smooth(0.08, 0.30, u), a * 0.96, low, aid + 31 + i, { start: i * 0.7 });
+    }
+    ctx.restore();
+  }
+
+  /* ---------- prism light fan: 7 (low 3) refracted beams radiating upward from behind the crown ---------- */
+  function prismRays(ctx, cx, cy, R, u, a, low, aid) {
+    if (a <= 0.012) return;
+    var cols = [PR.rose, PR.gold, PR.cyan, PR.violet, PR.pink, PR.sky, PR.white];
+    var n = low ? 3 : 7, i, ang, len, wid, ca, sa, nx, ny;
+    ctx.save();
+    ctx.translate(snap(cx), snap(cy));
+    for (i = 0; i < n; i++) {
+      ang = -PI * 0.92 + (i / (n - 1)) * PI * 0.84 + 0.02 * Math.sin(u * 5 + i);
+      len = R * (0.56 + 0.16 * hash(i, aid + 3)) * (0.78 + 0.22 * Math.sin(PI * clamp(u, 0, 1)));
+      wid = R * (0.034 + 0.016 * hash(i, aid + 5));
+      ca = Math.cos(ang); sa = Math.sin(ang); nx = -sa; ny = ca;
+      poly(ctx, [ca * R * 0.14, sa * R * 0.14, ca * len + nx * wid * 0.30 + 6, sa * len + ny * wid * 0.30 - 10, ca * len + nx * wid * 1.8 - 6, sa * len + ny * wid * 1.8 + 8], i % 2 ? cols[i % 7] : cols[(i + 2) % 7], 0.26 * a);
+      poly(ctx, [ca * R * 0.14, sa * R * 0.14, ca * len + nx * wid * 1.8 - 6, sa * len + ny * wid * 1.8 + 8, ca * len + nx * wid * 2.9 - 14, sa * len + ny * wid * 2.9 + 18], i % 2 ? cols[(i + 1) % 7] : cols[(i + 3) % 7], 0.18 * a);
+      linePx(ctx, ca * R * 0.20, sa * R * 0.20, ca * len + nx * wid * 0.6, sa * len + ny * wid * 0.6, PR.white, 0.40 * a, 2);
+    }
+    ctx.restore();
+  }
+
+  /* ======================================================================
+   * marie.bloom.ringNp — Guillotine Breaker five-stage NP (r >= 450, 2.6s)
+   * 1 charge: glass sigil + descending crystal guillotine
+   * 2 release: prism flash + guillotine shatter + ground shock ring
+   * 3 main: prism light fan, floating lily crown, giant lily-crown ring
+   * 4 environment: shards, petal waves, dust, rising prism motes
+   * 5 afterglow: crown ghost, residual beams/ring, embers + nameplate
+   * Pure render: hash(i, aid), no state writes, ctx save/restore balanced.
    * ==================================================================== */
   function drawBloomNp(ctx, fx, u, low) {
     if (u >= 0.9995) return;
     var ox = snap(num(fx.x, 0)), oy = snap(num(fx.y, 0)), aid = fx.actionId | 0;
     var r = clamp(num(fx.radius, 475), 450, 900);
-    var ef = endFade(u);
-    var life = (1 - 0.91 * smooth(0.56, 1, u)) * ef;
-    if (life <= 0.004) return;
+    var endA = endFade(u);
+    var chargeA = (0.55 + 0.45 * smooth(0, 0.04, u)) * (1 - smooth(0.14, 0.30, u));
+    var surge = easeOut(clamp((u - 0.03) / 0.20, 0, 1), 2.2);
+    var mainA = surge * (1 - smooth(0.66, 0.93, u));
+    var life = smooth(0, 0.035, u) * (1 - 0.91 * smooth(0.56, 1, u)) * endA;
+    var flashK = Math.max(0, 1 - Math.abs(u - 0.115) / 0.085);
+    var shatterK = smooth(0.085, 0.13, u) * (1 - smooth(0.36, 0.52, u));
+    var shockK = smooth(0.07, 0.135, u) * (1 - smooth(0.30, 0.46, u));
+    var agl = smooth(0.66, 0.79, u) * (1 - smooth(0.94, 1, u)) * endA;
+    if (chargeA + mainA + flashK + shatterK + agl + life < 0.008) return;
     var grow = easeOut(clamp(u / 0.34, 0, 1), 2.3);
     var rr = r * (0.30 + 0.70 * grow);
     var open = 0.52 + 0.48 * clamp(u / 0.24, 0, 1);
     var a0 = aid * 0.19 + 0.22;
-    var i, ang, x, y, nc;
+    var i, ang, x, y, k, rad, nc;
     ctx.save();
     ctx.translate(ox, oy);
     ctx.globalCompositeOperation = 'source-over';
 
-    /* annular crown: outer fringe petals, 8 big lilies, 5 mid lilies, centre stamen */
-    flowerRing(ctx, rr, open, life, low, aid + 4, 'np');
-
-    /* crown jewels: 3 extra small lilies sitting in the gaps of the crown, 2 on low */
-    nc = low ? 2 : 3;
-    for (i = 0; i < nc; i++) {
-      ang = a0 + 0.92 + i * TAU / nc + 0.09 * Math.sin(u * 5 + i);
-      var cx = Math.cos(ang) * rr * 0.80, cy = Math.sin(ang) * rr * 0.80;
-      var lr = clamp(rr * 0.050, 7, 24);
-      lily(ctx, cx, cy, lr, open, life * (0.86 + 0.14 * hash(i, aid + 13)), low, aid + i * 3 + 9, { start: ang });
-      px(ctx, cx - 1, cy - 1, 2, 2, COL.goldHi, life);
+    /* ---------- 1) charge: glass sigil + descending crystal guillotine blade ---------- */
+    if (chargeA > 0.01) {
+      var gr = 100 + 22 * (1 - chargeA);
+      var rotC = aid * 0.13 + u * 1.6;
+      var segC = low ? 3 : 6;
+      for (i = 0; i < segC; i++) {
+        var ca0 = rotC + i * TAU / segC + 0.14, ca1 = ca0 + TAU / segC - 0.34;
+        arcStroke(ctx, 0, 0, gr, ca0, ca1, 6, PR.edge, 0.86 * chargeA);
+        arcStroke(ctx, 0, 0, gr, ca0, ca1, 2.4, i % 2 ? PR.cyan : PR.rose, 0.95 * chargeA);
+        star4(ctx, Math.cos(ca1) * gr, Math.sin(ca1) * gr, low ? 4 : 6, PR.white, 0.9 * chargeA, ca1, low);
+      }
+      if (!low) arcStroke(ctx, 0, 0, gr - 4, rotC + 0.5, rotC + 2.4, 2, PR.gold, 0.62 * chargeA);
+      linePx(ctx, -gr * 0.62, 0, gr * 0.62, 0, PR.white, 0.7 * chargeA, 2);
+      linePx(ctx, 0, -gr * 0.62, 0, gr * 0.62, PR.cyan, 0.7 * chargeA, 2);
+      for (i = 0; i < (low ? 4 : 8); i++) {
+        ang = rotC + i * TAU / (low ? 4 : 8);
+        glassShard(ctx, Math.cos(ang) * gr * 1.34, Math.sin(ang) * gr * 1.34, 12, 5, ang + PI / 2, chargeA * 0.85, low, i + aid);
+        linePx(ctx, Math.cos(ang) * gr * 1.14, Math.sin(ang) * gr * 1.14, Math.cos(ang) * gr * 1.03, Math.sin(ang) * gr * 1.03, PR.white, 0.75 * chargeA, 2);
+      }
+      /* crystal guillotine frame + rope + descending blade (gone by u=0.135 as it shatters) */
+      if (u < 0.135) {
+        var gwc = 66, gtop = -214, gbot = 52;
+        linePx(ctx, -gwc, gtop, -gwc, gbot, PR.edge, 0.86 * chargeA, 9);
+        linePx(ctx, -gwc, gtop, -gwc, gbot, PR.pale, 0.90 * chargeA, 4);
+        linePx(ctx, -gwc - 1, gtop, -gwc - 1, gbot, PR.white, 0.78 * chargeA, 2);
+        linePx(ctx, gwc, gtop, gwc, gbot, PR.edge, 0.86 * chargeA, 9);
+        linePx(ctx, gwc, gtop, gwc, gbot, PR.pale, 0.90 * chargeA, 4);
+        linePx(ctx, gwc - 1, gtop, gwc - 1, gbot, PR.white, 0.78 * chargeA, 2);
+        linePx(ctx, -gwc - 6, gtop, gwc + 6, gtop, PR.edge, 0.90 * chargeA, 10);
+        linePx(ctx, -gwc - 6, gtop, gwc + 6, gtop, PR.gold, 0.95 * chargeA, 4);
+        linePx(ctx, -gwc, gtop + 2, gwc, gtop + 2, PR.white, 0.62 * chargeA, 2);
+        var dropK = easeOut(clamp(u / 0.095, 0, 1), 2.0);
+        var bTop = gtop + 22 + 112 * dropK, bh = 118, bw = 38;
+        linePx(ctx, -4, gtop, -4, bTop, PR.edge, 0.9 * chargeA, 6);
+        linePx(ctx, -4, gtop, -4, bTop, PR.gold, 0.94 * chargeA, 2);
+        linePx(ctx, 4, gtop, 4, bTop, PR.edge, 0.9 * chargeA, 6);
+        linePx(ctx, 4, gtop, 4, bTop, PR.gold, 0.94 * chargeA, 2);
+        /* blade: deep hull -> ice body -> pale left facet -> cyan right facet -> white/rose cutting edge */
+        poly(ctx, [-bw, bTop, bw, bTop, bw + 4, bTop + bh * 0.72, 10, bTop + bh, -bw - 2, bTop + bh * 0.80], PR.edge, 0.96 * chargeA);
+        poly(ctx, [-bw + 3, bTop + 2, bw - 3, bTop + 2, bw, bTop + bh * 0.70, 10, bTop + bh - 4, -bw + 1, bTop + bh * 0.80], PR.ice, 0.95 * chargeA);
+        poly(ctx, [-bw + 3, bTop + 2, 8, bTop + 2, 10, bTop + bh - 4, -bw + 1, bTop + bh * 0.80], PR.pale, 0.75 * chargeA);
+        poly(ctx, [-2, bTop + 2, bw - 3, bTop + 2, bw, bTop + bh * 0.70, 10, bTop + bh - 4], PR.cyan, 0.55 * chargeA);
+        linePx(ctx, -bw, bTop, -bw + 1, bTop + bh * 0.80, PR.white, 0.85 * chargeA, 2);
+        linePx(ctx, -bw - 2, bTop + bh * 0.80, 10, bTop + bh, PR.white, 0.96 * chargeA, 3);
+        linePx(ctx, 10, bTop + bh, bw + 4, bTop + bh * 0.72, PR.rose, 0.95 * chargeA, 3);
+        star4(ctx, 0, bTop + 2, low ? 8 : 12, PR.white, 0.86 * chargeA, 0.2, low);
+      }
     }
 
-    /* crown line: two long broken arcs (not a full circle), head stars on one side */
-    garlandArc(ctx, rr * 0.955, a0 - 1.45, a0 - 0.25, life, low, COL.goldHi);
-    garlandArc(ctx, rr * 0.955, a0 + 1.10, a0 + 2.30, life * 0.9, low, COL.rose);
-    if (!low) garlandArc(ctx, rr * 0.57, a0 + 2.70, a0 + 3.75, life * 0.65, true, COL.tone);
-
-    /* small inner crown notes/stars between the petal bands (head heavier near top-right) */
-    for (i = 0; i < (low ? 4 : 10); i++) {
-      ang = a0 + i * TAU / 10 - 0.25;
-      var rad = rr * (i % 2 ? 0.61 : 0.76);
-      star4(ctx, Math.cos(ang) * rad, Math.sin(ang) * rad, i < 3 ? 6 : 4, COL.goldHi, life * 0.8, ang, true);
+    /* ---------- 2) release: prism flash + guillotine shatter + ground shock ring ---------- */
+    if (flashK > 0.01) npFlash(ctx, 0, -64, 262, flashK, low);
+    if (flashK > 0.004) centerFlash(ctx, flashK, clamp((u - 0.04) / 0.30, 0, 1), low, NP_SPEC);
+    if (shockK > 0.01) {
+      var sr = 150 + 250 * easeOut(clamp((u - 0.07) / 0.36, 0, 1), 2.2);
+      ctx.save();
+      ctx.strokeStyle = PR.edge; ctx.globalAlpha = clamp(0.68 * shockK, 0, 1); ctx.lineWidth = 7;
+      ctx.beginPath(); ctx.ellipse(0, 62, sr, sr * 0.42, 0, 0, TAU); ctx.stroke();
+      ctx.strokeStyle = PR.white; ctx.globalAlpha = clamp(0.90 * shockK, 0, 1); ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.ellipse(0, 62, sr, sr * 0.42, 0, 0, TAU); ctx.stroke();
+      if (!low) {
+        ctx.strokeStyle = PR.cyan; ctx.globalAlpha = clamp(0.55 * shockK, 0, 1); ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.ellipse(0, 62, sr * 1.05, sr * 0.44, 0, 0, TAU); ctx.stroke();
+      }
+      ctx.restore();
+    }
+    if (shatterK > 0.01) {
+      for (i = 0; i < (low ? 5 : 14); i++) {
+        k = clamp((u - 0.085) / 0.42, 0, 1);
+        ang = -PI * 0.95 + (i / (low ? 5 : 14)) * PI * 0.90 + (hash(i, aid + 33) - 0.5) * 0.5;
+        rad = 40 + (150 + 190 * hash(i, aid + 35)) * easeOut(k, 2.0) * (i % 3 === 0 ? 1.15 : 0.88);
+        x = Math.cos(ang) * rad; y = -60 + Math.sin(ang) * rad * 0.78 + k * k * 26;
+        glassShard(ctx, x, y, (12 + 12 * hash(i, aid + 37)) * (0.7 + 0.5 * k), 5 + 3 * hash(i, aid + 39), ang + k * (i % 2 ? 3.6 : -3.2) + (aid & 7) * 0.2, shatterK * (1 - 0.45 * k), low, i + aid);
+      }
     }
 
-    /* shedding petal waves: four birth waves, 20 normal / 6 low */
-    loosePetals(ctx, 0, 0, rr, low ? 6 : 20, u, aid + 15, low, { waves: true, r0: 0.26, travel: 0.70, gravity: 26, spin: 0.45 });
+    /* ---------- 3) main: prism light fan, giant lily-crown ring, floating crown ---------- */
+    prismRays(ctx, 0, -60, r, u, mainA * 0.95, low, aid);
 
-    /* white-hot centre beyond the standard rosette: add four gold pinwheels and 2px spark ring */
-    var cr = Math.max(9, rr * 0.125);
-    for (i = 0; i < (low ? 2 : 4); i++) {
-      ang = a0 + i * TAU / 4 + u * 0.9;
-      linePx(ctx, Math.cos(ang) * cr * 0.35, Math.sin(ang) * cr * 0.35, Math.cos(ang) * cr, Math.sin(ang) * cr, COL.goldHi, life, 2);
-      px(ctx, Math.cos(ang) * cr - 2, Math.sin(ang) * cr - 2, 4, 4, COL.rim, life);
+    /* annular crown: outer fringe petals, big lilies, mid lilies, centre stamen (existing helper) */
+    if (life > 0.004) {
+      flowerRing(ctx, rr, open, life, low, aid + 4, 'np');
+      nc = low ? 2 : 3;
+      for (i = 0; i < nc; i++) {
+        ang = a0 + 0.92 + i * TAU / nc + 0.09 * Math.sin(u * 5 + i);
+        var cxJ = Math.cos(ang) * rr * 0.80, cyJ = Math.sin(ang) * rr * 0.80;
+        glassShard(ctx, cxJ, cyJ, Math.max(12, rr * 0.060), Math.max(5, rr * 0.025), ang + 0.5, life * (0.86 + 0.14 * hash(i, aid + 13)), low, i + aid + 9);
+      }
+      /* crown line: two long broken arcs (not a full circle), head stars on one side */
+      garlandArc(ctx, rr * 0.955, a0 - 1.45, a0 - 0.25, life, low, PR.gold);
+      garlandArc(ctx, rr * 0.955, a0 + 1.10, a0 + 2.30, life * 0.9, low, PR.rose);
+      if (!low) garlandArc(ctx, rr * 0.57, a0 + 2.70, a0 + 3.75, life * 0.65, true, PR.sky);
+      for (i = 0; i < (low ? 4 : 10); i++) {
+        ang = a0 + i * TAU / 10 - 0.25;
+        rad = rr * (i % 2 ? 0.61 : 0.76);
+        star4(ctx, Math.cos(ang) * rad, Math.sin(ang) * rad, i < 3 ? 6 : 4, PR.gold, life * 0.8, ang, true);
+      }
+      /* shedding petal waves: four birth waves, 12 normal / 5 low */
+      loosePetals(ctx, 0, 0, rr, low ? 5 : 12, u, aid + 15, low, { waves: true, r0: 0.26, travel: 0.70, gravity: 26, spin: 0.45 });
+      /* white-hot centre rosette: gold pinwheels, spark ring, star, core */
+      var cr = Math.max(9, rr * 0.125);
+      for (i = 0; i < (low ? 2 : 4); i++) {
+        ang = a0 + i * TAU / 4 + u * 0.9;
+        linePx(ctx, Math.cos(ang) * cr * 0.35, Math.sin(ang) * cr * 0.35, Math.cos(ang) * cr, Math.sin(ang) * cr, PR.gold, life, 2);
+        px(ctx, Math.cos(ang) * cr - 2, Math.sin(ang) * cr - 2, 4, 4, PR.white, life);
+      }
     }
-    star4(ctx, 0, 0, 10 + 8 * (1 - smooth(0, 0.25, u)), COL.rim, life, u * 0.4, low);
-    px(ctx, -3, -3, 6, 6, COL.core, life);
-    px(ctx, -2, -2, 3, 3, COL.rim, life);
+    if (mainA > 0.012) {
+      var crownA = mainA * (0.86 + 0.14 * smooth(0.06, 0.22, u));
+      lilyCrown(ctx, 0, -110, 196, 64, crownA, low, u, aid);
+      /* crown halo arc + top star (only normal) */
+      if (!low) {
+        arcStroke(ctx, 0, -140, 104, -PI * 0.86, -PI * 0.14, 3, PR.white, 0.62 * crownA);
+        star4(ctx, 0, -208, 6 + 4 * (1 - smooth(0, 0.2, u)), PR.white, 0.85 * crownA, 0.2, false);
+      }
+    }
+
+    /* ---------- 4) environment: dust ring, rising prism motes, ground refraction arcs ---------- */
+    if (mainA > 0.012) {
+      var envOuter = Math.min(r * 0.62, 300);
+      for (i = 0; i < (low ? 2 : 4); i++) {
+        ang = a0 + 0.4 + i * TAU / (low ? 2 : 4);
+        var ea0 = ang, ea1 = ang + (low ? 1.5 : 1.15);
+        arcStroke(ctx, 0, 62, envOuter * (0.82 + 0.06 * i), ea0, ea1, 5, PR.edge, mainA * 0.5);
+        arcStroke(ctx, 0, 62, envOuter * (0.82 + 0.06 * i), ea0 + 0.08, ea1 - 0.10, 2, i % 2 ? PR.cyan : PR.rose, mainA * 0.72);
+      }
+      /* dust puffs kicked outward */
+      for (i = 0; i < (low ? 4 : 12); i++) {
+        k = frac((u - 0.10) * 1.7 + hash(i, aid + 53));
+        ang = hash(i, aid + 55) * TAU;
+        var dd = 90 + 310 * k * (0.7 + 0.3 * hash(i, aid + 57));
+        x = Math.cos(ang) * dd; y = 62 + Math.sin(ang) * dd * 0.42 - k * 18;
+        px(ctx, x, y, 2 + (i % 2) * 2, 2, i % 2 ? PR.pale : PR.white, mainA * (1 - k) * 0.55);
+      }
+      /* rising prism motes + glass dust */
+      for (i = 0; i < (low ? 4 : 18); i++) {
+        k = frac((u - 0.07) * 1.15 + hash(i, aid + 61));
+        ang = hash(i, aid + 63) * TAU;
+        dd = 60 + 300 * hash(i, aid + 65);
+        x = Math.cos(ang) * dd + 5 * Math.sin(k * 6 + i);
+        y = 60 + Math.sin(ang) * dd * 0.45 - k * 290;
+        var ec = i % 5 === 0 ? PR.white : (i % 4 === 0 ? PR.rose : (i % 3 === 0 ? PR.gold : (i % 2 ? PR.cyan : PR.sky)));
+        px(ctx, x, y, 2, i % 5 === 0 ? 4 : 2, ec, Math.sin(PI * clamp(k, 0.04, 0.96)) * (0.55 + 0.40 * mainA));
+        if (!low && i % 3 === 0) px(ctx, x - 2, y + 3, 2, 2, PR.gold, (1 - k) * 0.5 * mainA);
+      }
+    }
+
+    /* ---------- 5) afterglow: crown ghost, residual prism beams, ring echoes, embers ---------- */
+    if (agl > 0.012) {
+      var agS = 1 - 0.25 * smooth(0.80, 1, u);
+      for (i = 0; i < (low ? 2 : 5); i++) {
+        ang = -PI * 0.86 + (i / (low ? 1 : 4)) * PI * 0.72 + 0.03 * Math.sin(u * 4 + i);
+        var alen = r * (0.50 + 0.12 * hash(i, aid + 71)) * agS;
+        linePx(ctx, Math.cos(ang) * 46, -60 + Math.sin(ang) * 46, Math.cos(ang) * alen, -60 + Math.sin(ang) * alen, i % 2 ? PR.rose : PR.cyan, 0.42 * agl, 2);
+        linePx(ctx, Math.cos(ang) * 70, -60 + Math.sin(ang) * 70, Math.cos(ang) * alen * 0.86, -60 + Math.sin(ang) * alen * 0.86, PR.white, 0.32 * agl, 2);
+      }
+      /* crown ghost re-drawn faint + residual halo */
+      lilyCrown(ctx, 0, -110 - 10 * smooth(0.66, 0.95, u), 196, 64, agl * 0.46, low, u, aid);
+      arcStroke(ctx, 0, 50, r * 0.30, a0 + 0.2, a0 + 1.3, 4, PR.edge, 0.42 * agl);
+      arcStroke(ctx, 0, 50, r * 0.30, a0 + 0.2, a0 + 1.3, 2, PR.rose, 0.70 * agl);
+      arcStroke(ctx, 0, 50, r * 0.30, a0 + 2.2, a0 + 3.0, 2, PR.cyan, 0.62 * agl);
+      /* rising embers */
+      for (i = 0; i < (low ? 4 : 18); i++) {
+        k = frac((u - 0.62) * 1.05 + hash(i, aid + 81));
+        ang = hash(i, aid + 83) * TAU;
+        dd = 40 + 330 * hash(i, aid + 85);
+        y = 40 + Math.sin(ang) * dd * 0.30 - k * 300;
+        x = Math.cos(ang) * dd + 5 * Math.sin(k * 7 + i);
+        px(ctx, x, y, 2, i % 4 === 0 ? 4 : 2, i % 3 === 0 ? PR.white : (i % 2 ? PR.rose : PR.gold), Math.sin(PI * clamp(k, 0.05, 0.95)) * agl * 0.85);
+      }
+      /* residual centre star */
+      star4(ctx, 0, 0, (low ? 8 : 14) * (0.7 + 0.3 * agS), PR.white, 0.86 * agl, u * 0.6, low);
+    }
+
+    /* ---------- 5b) readable nameplate above the crown anchor ---------- */
+    drawNpPlate(ctx, NP_SPEC, smooth(0.01, 0.06, u) * (1 - smooth(0.90, 1, u)), low);
 
     ctx.restore();
   }
@@ -1018,7 +1581,7 @@
 
   /* ---------- route wrappers ---------- */
   function lineRoute(drawFn) {
-    return function (ctx, fx, u, low, state, env) { drawFn(ctx, fx, u, low); return true; };
+    return function (ctx, fx, u, low, state, env) { drawFn(ctx, fx, u, low, state); return true; };
   }
   function ringRoute(drawFn) {
     return function (ctx, fx, u, low, state, env) { drawFn(ctx, fx, u, low, state); return true; };

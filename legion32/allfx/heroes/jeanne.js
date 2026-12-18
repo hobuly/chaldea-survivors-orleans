@@ -12,8 +12,12 @@
   var C = {
     ink: '#452b10', deep: '#764c1c', body: '#c78f36', tone: '#f8d782', rim: '#fceec6',
     core: '#fefdf3', white: '#ffffff', blue: '#c5eafc', blueDeep: '#7ba8cd',
-    blueWhite: '#ecf9fe', blueDim: '#98c8e5', accent2: '#f4ebb9'
+    blueWhite: '#ecf9fe', blueDim: '#98c8e5', accent2: '#f4ebb9',
+    /* La Pucelle (NP) white-gold flame ramp: deep umber edge -> gold body -> white core. */
+    flameDeep: '#9c5a1a', flameGold: '#ffc84f', flamePale: '#ffe9a6'
   };
+  /* Cast-shared NP nameplate spec: EN / CN+cast / border gold / pale name / id / NP name. */
+  var NP_SPEC = { en: 'LA PUCELLE', sub: "红莲圣女  ·  JEANNE D'ARC", gold: '#f6cf7d', pale: '#fff6dd', name: 'jeanne', np: 'La Pucelle' };
   var CFG = {
     grid: 2, reach: 0.94, fanHead0: 0.56, fanHeadEnd: 0.28, fanTailDelay: 0.22, fanTailPow: 2.05,
     fanTailMax: 0.68, fanFadeStart: 0.78, fanFadeK: 0.84, fanWidthFrac: 0.195,
@@ -31,6 +35,7 @@
     h = Math.imul(h ^ (h >>> 13), 1274126177);
     return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
   }
+  function frac(v) { return v - Math.floor(v); }
   function snap(v) { return Math.round(v / G) * G; }
   function seedOf(fx) { return ((fx.actionId | 0) * 0.37 + (fx.seed | 0) * 0.73); }
   function sweepSign(fx) {
@@ -94,6 +99,13 @@
     ctx.fillStyle = color;
     ctx.globalAlpha = clamp(alpha, 0, 1);
     ctx.fillRect(snap(x) - w / 2, snap(y) - h / 2, w, h);
+  }
+  /* top-left 2px-grid pixel used by the NP flame particles and nameplate icon */
+  function px(ctx, x, y, w, h, color, alpha) {
+    if (alpha <= 0.004) return;
+    ctx.fillStyle = color;
+    ctx.globalAlpha = clamp(alpha, 0, 1);
+    ctx.fillRect(snap(x), snap(y), w, h);
   }
   function poly(ctx, pts, fill, alpha) {
     if (alpha <= 0.004 || !pts.length) return;
@@ -1351,12 +1363,432 @@
   }
 
   /* ================================================================== */
+  /* La Pucelle NP shared pieces: cast-shared plate + white-gold flash   */
+  /* ================================================================== */
+  /* ================================================================== */
+  /* Cast-shared NP nameplate + bounded screen-centre release flash.      */
+  /* Same geometry / type stack as artoria/alter/castoria/jalter/kiyohime */
+  /* /elizabeth: 1024-space top-centre, Georgia EN + Microsoft YaHei sub. */
+  /* ================================================================== */
+  function fillDiamond(ctx, x, y, rx, ry, color, alpha) {
+    if (alpha <= 0.004 || rx <= 0.2) return;
+    ctx.beginPath();
+    ctx.moveTo(snap(x), snap(y - ry));
+    ctx.lineTo(snap(x + rx), snap(y));
+    ctx.lineTo(snap(x), snap(y + ry));
+    ctx.lineTo(snap(x - rx), snap(y));
+    ctx.closePath();
+    ctx.fillStyle = color; ctx.globalAlpha = clamp(alpha, 0, 1); ctx.fill();
+  }
+
+  function plateText(ctx, text, cx, y, spacing) {
+    var chars = String(text).split(''), i, ws = [], total = 0, w;
+    for (i = 0; i < chars.length; i++) {
+      w = (ctx.measureText ? ctx.measureText(chars[i]).width : 10);
+      ws.push(w); total += w + (i ? spacing : 0);
+    }
+    var x = cx - total / 2;
+    ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+    for (i = 0; i < chars.length; i++) { ctx.fillText(chars[i], x, y); x += ws[i] + spacing; }
+  }
+
+  function drawNpPlate(ctx, spec, alpha, low) {
+    if (!ctx || alpha <= 0.004 || typeof ctx.fillText !== 'function') return;
+    var cw = (ctx.canvas && +ctx.canvas.width) || 1024, ch = (ctx.canvas && +ctx.canvas.height) || 576;
+    var w = Math.min(456, cw - 72), h = 64, x = Math.round((cw - w) / 2), y = Math.round(ch * 0.085);
+    var cx = x + w / 2, cy = y + h / 2;
+    ctx.save();
+    if (ctx.setTransform) ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalCompositeOperation = 'source-over'; ctx.setLineDash([]); ctx.globalAlpha = clamp(alpha, 0, 1);
+    ctx.fillStyle = 'rgba(10, 9, 10, 0.84)';
+    ctx.beginPath();
+    ctx.moveTo(x + 16, y); ctx.lineTo(x + w - 16, y); ctx.lineTo(x + w, y + 16);
+    ctx.lineTo(x + w, y + h - 16); ctx.lineTo(x + w - 16, y + h); ctx.lineTo(x + 16, y + h);
+    ctx.lineTo(x, y + h - 16); ctx.lineTo(x, y + 16); ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = spec.gold; ctx.lineWidth = 2; ctx.beginPath();
+    ctx.moveTo(x + 18, y + 2); ctx.lineTo(x + w - 18, y + 2);
+    ctx.moveTo(x + 18, y + h - 2); ctx.lineTo(x + w - 18, y + h - 2);
+    ctx.moveTo(x + 4, y + 18); ctx.lineTo(x + 4, y + h - 18);
+    ctx.moveTo(x + w - 4, y + 18); ctx.lineTo(x + w - 4, y + h - 18);
+    ctx.stroke();
+    ctx.globalAlpha = 0.72 * alpha; ctx.strokeStyle = spec.pale; ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(x + 26, y + 8); ctx.lineTo(x + w - 26, y + 8);
+    ctx.moveTo(x + 26, y + h - 8); ctx.lineTo(x + w - 26, y + h - 8);
+    ctx.stroke();
+    ctx.globalAlpha = alpha;
+    fillDiamond(ctx, x + 32, cy, 11, 11, spec.gold, 0.95);
+    fillDiamond(ctx, x + 32, cy, 5.5, 12, spec.pale, 0.95);
+    fillDiamond(ctx, x + 32, cy, 2.5, 5, '#ffffff', 1);
+    fillDiamond(ctx, x + w - 32, cy, 7, 7, spec.gold, 0.82);
+    fillDiamond(ctx, x + w - 32, cy, 2.5, 2.5, '#ffffff', 0.95);
+    ctx.fillStyle = spec.pale; ctx.globalAlpha = alpha;
+    ctx.font = '700 ' + (String(spec.en).length > 13 ? 20 : 24) + 'px Georgia, "Times New Roman", serif';
+    plateText(ctx, spec.en, cx, y + 25, 3.0);
+    ctx.fillStyle = spec.gold;
+    ctx.font = '600 12px "Microsoft YaHei", "Yu Gothic", "Noto Sans SC", sans-serif';
+    plateText(ctx, spec.sub, cx, y + 46, 1.1);
+    fillDiamond(ctx, cx, y + 2, 4, 4, spec.gold, 0.96);
+    fillDiamond(ctx, cx, y + h - 2, 3, 3, spec.gold, 0.90);
+    ctx.restore();
+  }
+
+  /* Bounded screen-centre release flash (canvas space): no full-screen wash, low tier keeps ~half. */
+  function centerFlash(ctx, alpha, k, low, spec) {
+    if (alpha <= 0.004) return;
+    var cw = (ctx.canvas && +ctx.canvas.width) || 1024, ch = (ctx.canvas && +ctx.canvas.height) || 576;
+    var cx = cw * 0.5, cy = ch * 0.5;
+    var W = Math.min(cw * (0.30 + 0.24 * k), cw * 0.62), H = Math.min(ch * (0.16 + 0.16 * k), ch * 0.44);
+    ctx.save();
+    if (ctx.setTransform) ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.fillStyle = spec.pale || '#fff';
+    ctx.globalAlpha = clamp(alpha * (low ? 0.30 : 0.62), 0, 1);
+    ctx.fillRect(snap(cx - W * 0.5), snap(cy - H * 0.5), Math.round(W / 2) * 2, Math.round(H / 2) * 2);
+    ctx.fillStyle = '#ffffff';
+    ctx.globalAlpha = clamp(alpha * (low ? 0.22 : 0.50), 0, 1);
+    var w2 = W * 0.42, h2 = H * 0.34;
+    ctx.fillRect(snap(cx - w2 * 0.5), snap(cy - h2 * 0.5), Math.round(w2 / 2) * 2, Math.round(h2 / 2) * 2);
+    var sw = Math.min(cw * 0.86, cw * (0.5 + 0.3 * k)), sh = Math.max(4, Math.round((low ? 6 : 10) * (1 - 0.4 * k) / 2) * 2);
+    ctx.globalAlpha = clamp(alpha * (low ? 0.20 : 0.46), 0, 1);
+    ctx.fillStyle = spec.gold || '#fff';
+    ctx.fillRect(snap(cx - sw * 0.5), snap(cy - sh * 0.5), Math.round(sw / 2) * 2, sh);
+    ctx.restore();
+  }
+
+  /* Bounded white-gold release flash: normal = radial core + 8-point star; low = flat core. */
+  function npFlash(ctx, x, y, R, k, low, mid, outer) {
+    if (k <= 0.01) return;
+    k = clamp(k, 0, 1);
+    var rr = R * (0.50 + 0.60 * k), st = rr * (low ? 0.72 : 0.96), i, aa, ca, sa;
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    if (!low) {
+      var gr = ctx.createRadialGradient(x, y, 0, x, y, rr);
+      gr.addColorStop(0, '#ffffff'); gr.addColorStop(0.24, mid); gr.addColorStop(0.60, outer); gr.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = gr; ctx.globalAlpha = clamp(k * 0.92, 0, 1);
+      ctx.beginPath(); ctx.arc(x, y, rr, 0, TAU); ctx.fill();
+    } else {
+      ctx.fillStyle = '#ffffff'; ctx.globalAlpha = clamp(k * 0.44, 0, 1);
+      ctx.beginPath(); ctx.arc(x, y, rr * 0.42, 0, TAU); ctx.fill();
+      ctx.fillStyle = outer; ctx.globalAlpha = clamp(k * 0.22, 0, 1);
+      ctx.beginPath(); ctx.arc(x, y, rr * 0.80, 0, TAU); ctx.fill();
+    }
+    ctx.fillStyle = '#ffffff'; ctx.globalAlpha = clamp(k * (low ? 0.62 : 0.94), 0, 1);
+    ctx.beginPath();
+    ctx.moveTo(x, y - st); ctx.lineTo(x + st * 0.09, y - st * 0.09); ctx.lineTo(x + st, y); ctx.lineTo(x + st * 0.09, y + st * 0.09);
+    ctx.lineTo(x, y + st); ctx.lineTo(x - st * 0.09, y + st * 0.09); ctx.lineTo(x - st, y); ctx.lineTo(x - st * 0.09, y - st * 0.09);
+    ctx.closePath(); ctx.fill();
+    if (!low) {
+      for (i = 0; i < 4; i++) {
+        aa = i * TAU / 4 + PI / 4; ca = Math.cos(aa); sa = Math.sin(aa);
+        linePx(ctx, x + ca * st * 0.18, y + sa * st * 0.18, x + ca * st * 0.72, y + sa * st * 0.72, i % 2 ? mid : '#ffffff', k * 0.70, 2);
+      }
+    }
+    ctx.restore();
+  }
+
+  /* White-gold flame lobe: deep-umber hull -> gold body -> pale belly -> white core. */
+  function flameTongue(ctx, bx, by, dir, len, wid, bend, a, low) {
+    if (a <= 0.012 || len < 5 || wid < 2) return;
+    var dx = Math.cos(dir), dy = Math.sin(dir), nx = -dy, ny = dx, i, t, hw, q, px0, py0;
+    var seg = 7;
+    function prof(t) { return 2.2 * Math.pow(t, 0.46) * Math.pow(1 - t, 0.86); }
+    function layer(t0, t1, wf, col, al) {
+      var L = [], R = [];
+      for (i = 0; i <= seg; i++) {
+        t = t0 + (t1 - t0) * i / seg;
+        hw = wid * wf * prof(t);
+        px0 = bx + dx * len * t + nx * bend * len * t * t;
+        py0 = by + dy * len * t + ny * bend * len * t * t;
+        L.push(snap(px0 + nx * hw), snap(py0 + ny * hw));
+        R.push(snap(px0 - nx * hw), snap(py0 - ny * hw));
+      }
+      ctx.beginPath();
+      ctx.moveTo(L[0], L[1]);
+      for (q = 2; q < L.length; q += 2) ctx.lineTo(L[q], L[q + 1]);
+      for (q = R.length - 2; q >= 0; q -= 2) ctx.lineTo(R[q], R[q + 1]);
+      ctx.closePath();
+      ctx.fillStyle = col; ctx.globalAlpha = clamp(al, 0, 1); ctx.fill();
+    }
+    layer(0, 1, 1.08, C.flameDeep, 0.82 * a);
+    layer(0.03, 0.99, 0.84, C.flameGold, 0.96 * a);
+    if (!low) layer(0.10, 0.90, 0.50, C.flamePale, 0.92 * a);
+    layer(0.18, 0.72, 0.24, '#ffffff', 0.97 * a);
+    if (!low) {
+      px0 = bx + dx * len * 0.985 + nx * bend * len * 0.985; py0 = by + dy * len * 0.985 + ny * bend * len * 0.985;
+      px(ctx, px0 - 1, py0 - 1, 2, 2, C.white, 0.9 * a);
+    }
+  }
+
+  /* La Pucelle holy banner: ink pole, white-gold spear finial, unfurling cloth with
+   * cross emblem, flame-burnt top edge and swallow-tail ribbons. */
+  function pucelleBanner(ctx, ox, oy, R, u, a, low, dir, aid) {
+    if (a <= 0.012) return;
+    var x0 = ox + 14, footY = oy + R * 0.58, topY = oy - R * 1.04;
+    var i, s, n, bx, edge, drop, yT, yB, yy;
+    linePx(ctx, x0, footY, x0, topY, C.ink, 0.94 * a, 8);
+    linePx(ctx, x0, footY, x0, topY, C.deep, 0.96 * a, 5);
+    linePx(ctx, x0 - 1, footY, x0 - 1, topY, C.flamePale, 0.90 * a, 2);
+    linePx(ctx, x0 - R * 0.16, footY - R * 0.02, x0 + R * 0.16, footY - R * 0.02, C.ink, 0.9 * a, 6);
+    linePx(ctx, x0 - R * 0.16, footY - R * 0.02, x0 + R * 0.16, footY - R * 0.02, C.flameGold, 0.95 * a, 2);
+    /* spear finial: white-gold flame diamond + cross star */
+    poly(ctx, [[x0, topY - R * 0.22], [x0 + R * 0.075, topY - R * 0.07], [x0, topY + R * 0.02], [x0 - R * 0.075, topY - R * 0.07]], C.ink, 0.96 * a);
+    poly(ctx, [[x0, topY - R * 0.18], [x0 + R * 0.05, topY - R * 0.07], [x0, topY], [x0 - R * 0.05, topY - R * 0.07]], C.flameGold, 0.97 * a);
+    linePx(ctx, x0, topY - R * 0.16, x0, topY - R * 0.01, C.white, 0.96 * a, 2);
+    star4(ctx, x0, topY - R * 0.06, low ? 4.4 : 6.0, 0.2, 0.96 * a, low, true);
+    /* cloth unfurl (0.02 -> 0.15) */
+    var uf = easeOut(clamp((u - 0.015) / 0.13, 0, 1));
+    if (uf < 0.04) return;
+    var len = R * 0.92 * uf, hgt = R * 0.52, top = topY + R * 0.10;
+    var flut = 1 - 0.55 * smooth(0.70, 0.94, u);
+    n = low ? 5 : 8;
+    var ptsT = [], ptsB = [];
+    for (i = 0; i <= n; i++) {
+      s = i / n;
+      bx = x0 + dir * len * s * 0.96;
+      edge = Math.sin(s * 5.2 - u * 9.5 + (aid & 3) * 0.4) * R * 0.05 * s * flut;
+      drop = R * 0.05 * Math.sin(s * 3.3 + 0.7 + u * 3.1) * s * flut + s * s * R * 0.10;
+      yT = top + edge + s * R * 0.03;
+      yy = hgt * (1 - 0.34 * Math.pow(s, 2.4));
+      yB = yT + yy * (0.94 + 0.06 * Math.sin(s * 4.0 + 1.2)) + drop;
+      ptsT.push([bx, yT]); ptsB.push([bx, yB]);
+    }
+    var hull = [], inner = [], bodyPts = [];
+    for (i = 0; i <= n; i++) { hull.push([ptsT[i][0], ptsT[i][1] - 4]); bodyPts.push([ptsT[i][0], ptsT[i][1] - 1]); }
+    for (i = n; i >= 0; i--) { hull.push([ptsB[i][0], ptsB[i][1] + 4]); bodyPts.push([ptsB[i][0], ptsB[i][1] + 1]); }
+    poly(ctx, hull, C.ink, 0.94 * a);
+    poly(ctx, bodyPts, C.flameGold, 0.95 * a);
+    /* white-hot band across the upper cloth */
+    for (i = 1; i <= n; i++) inner.push([ptsT[i][0], ptsT[i][1] + (ptsB[i][1] - ptsT[i][1]) * 0.16]);
+    for (i = n; i >= 1; i--) inner.push([ptsT[i][0], ptsT[i][1] + (ptsB[i][1] - ptsT[i][1]) * 0.42]);
+    poly(ctx, inner, C.flamePale, 0.62 * a);
+    /* fold lines */
+    if (!low) {
+      for (i = 1; i < n; i += 2) {
+        linePx(ctx, ptsT[i][0], ptsT[i][1] + 4, ptsB[i][0], ptsB[i][1] - 4, C.deep, 0.42 * a, 2);
+      }
+    }
+    /* white-gold cross near the hoist */
+    var ei = Math.max(1, Math.round(n * 0.36));
+    var ex = ptsT[ei][0], ey = (ptsT[ei][1] + ptsB[ei][1]) * 0.5, eh = (ptsB[ei][1] - ptsT[ei][1]);
+    linePx(ctx, ex, ey - eh * 0.30, ex, ey + eh * 0.30, C.ink, 0.9 * a, 6);
+    linePx(ctx, ex, ey - eh * 0.30, ex, ey + eh * 0.30, C.white, 0.96 * a, 2);
+    if (!low) {
+      linePx(ctx, ex - eh * 0.22, ey - eh * 0.06, ex + eh * 0.22, ey - eh * 0.06, C.ink, 0.9 * a, 6);
+      linePx(ctx, ex - eh * 0.22, ey - eh * 0.06, ex + eh * 0.22, ey - eh * 0.06, C.white, 0.96 * a, 2);
+    }
+    /* swallow-tail ribbons off the fly */
+    var tB = ptsB[n];
+    for (i = 0; i < (low ? 1 : 2); i++) {
+      linePx(ctx, tB[0] - 2, tB[1] - 4 - i * 6, tB[0] + dir * R * (0.14 + 0.05 * i), tB[1] + R * (0.05 + 0.06 * i) + 3 * Math.sin(u * 8 + i), i ? C.flamePale : C.rim, 0.86 * a, 2);
+    }
+    /* burning fringe along the top edge */
+    if (!low) {
+      for (i = 1; i < n; i += 2) {
+        var tT = ptsT[i];
+        flameTongue(ctx, tT[0], tT[1] - 1, -PI / 2 + dir * 0.45 + 0.16 * Math.sin(u * 6 + i), R * (0.14 + 0.05 * hash(i, aid + 33)), R * 0.035, dir * 0.25, 0.92 * a, low);
+      }
+    }
+  }
+
+  /* ================================================================== */
+  /* 10-NP) ward.ring @ R >= 130 — La Pucelle five-stage NP              */
+  /* 1 charge sigil -> 2 white-gold flash + ground shock ring -> 3 holy  */
+  /* banner + white-gold flame pillar + six-wing fan -> 4 ground fire     */
+  /* ring, dust, embers -> 5 afterglow + nameplate.                       */
+  /* Pure render: deterministic hash(i, aid), no state writes, ctx save.  */
+  /* ================================================================== */
+  function laPucelleWard(ctx, fx, u, low) {
+    if (u >= 0.9995) return true;
+    var R = clamp(+fx.radius || 145, 130, 190);
+    var ox = +fx.x, oy = +fx.y; if (!isFinite(ox)) ox = 0; if (!isFinite(oy)) oy = 0;
+    var aid = fx.actionId | 0, ph = seedOf(fx), dir = sweepSign(fx), endA = endFade(u);
+    var chargeA = (0.55 + 0.45 * smooth(0, 0.04, u)) * (1 - smooth(0.15, 0.34, u));
+    var surge = easeOut(clamp((u - 0.03) / 0.19, 0, 1));
+    var mainA = surge * (1 - smooth(0.66, 0.92, u));
+    var flashK = Math.max(0, 1 - Math.abs(u - 0.115) / 0.085);
+    var shockK = smooth(0.07, 0.135, u) * (1 - smooth(0.28, 0.44, u));
+    var agl = smooth(0.66, 0.78, u) * (1 - smooth(0.94, 1, u)) * endA;
+    var i, a, a0, a1, k, t, x, y, rr, ang, len, wid, side, tier;
+    if (chargeA + mainA + flashK + shockK + agl < 0.008) return true;
+    ctx.save(); resetState(ctx); ctx.translate(snap(ox), snap(oy));
+
+    /* ---------- 1) charge: ground sigil condensing inward + foretoken ---------- */
+    if (chargeA > 0.01) {
+      var gr = R * (1.02 - 0.15 * smooth(0, 0.24, u));
+      var rotC = ph * 0.5 + dir * u * 1.5;
+      var segC = low ? 4 : 8;
+      for (i = 0; i < segC; i++) {
+        a0 = rotC + i * TAU / segC + 0.12; a1 = a0 + TAU / segC - 0.28;
+        arcRun(ctx, gr, a0, a1, C.ink, 0.84 * chargeA, 6);
+        arcRun(ctx, gr, a0, a1, i % 2 ? C.flameGold : C.tone, 0.95 * chargeA, 2.4);
+        if (!low) arcRun(ctx, gr - 3, a0 + 0.06, a1 - 0.08, C.white, 0.55 * chargeA, 1);
+        star4(ctx, Math.cos(a1) * gr, Math.sin(a1) * gr, low ? 3 : 4.4, a1, 0.9 * chargeA, low, true);
+      }
+      arcRun(ctx, gr * 0.62, -rotC * 1.4 + 0.4, -rotC * 1.4 + 4.6, C.tone, 0.72 * chargeA, 2);
+      if (!low) arcRun(ctx, gr * 0.62 - 2, -rotC * 1.4 + 0.8, -rotC * 1.4 + 4.2, C.white, 0.5 * chargeA, 1);
+      var nTick = low ? 4 : 8;
+      for (i = 0; i < nTick; i++) {
+        a = rotC + i * TAU / nTick;
+        linePx(ctx, Math.cos(a) * gr * 1.28, Math.sin(a) * gr * 1.28, Math.cos(a) * gr * 1.08, Math.sin(a) * gr * 1.08, i % 2 ? C.flamePale : C.flameGold, 0.9 * chargeA, 2);
+        px(ctx, Math.cos(a) * gr * 1.26 - 2, Math.sin(a) * gr * 1.26 - 2, 4, 4, C.white, 0.86 * chargeA);
+      }
+      var cs = R * 0.14;
+      linePx(ctx, 0, -cs * 1.25, 0, cs * 0.8, C.ink, 0.9 * chargeA, 6);
+      linePx(ctx, 0, -cs * 1.25, 0, cs * 0.8, C.flamePale, 0.96 * chargeA, 2);
+      if (!low) {
+        linePx(ctx, -cs * 0.72, -cs * 0.34, cs * 0.72, -cs * 0.34, C.ink, 0.9 * chargeA, 6);
+        linePx(ctx, -cs * 0.72, -cs * 0.34, cs * 0.72, -cs * 0.34, C.white, 0.96 * chargeA, 2);
+      }
+      star4(ctx, 0, -cs * 0.3, Math.max(4, R * 0.045), 0.3, 0.95 * chargeA, low, true);
+      flameTongue(ctx, 0, -cs * 0.9, -PI / 2 + 0.10 * Math.sin(u * 8 + ph), R * (0.30 + 0.34 * surge), R * 0.075, 0.18, chargeA * 0.9, low);
+    }
+
+    /* ---------- 2) release shock ring, flattened to the ground plane ---------- */
+    if (shockK > 0.01) {
+      rr = R * (0.66 + 0.72 * easeOut(clamp((u - 0.07) / 0.34, 0, 1)));
+      ctx.save();
+      ctx.strokeStyle = C.ink; ctx.globalAlpha = clamp(0.72 * shockK, 0, 1); ctx.lineWidth = 7;
+      ctx.beginPath(); ctx.ellipse(0, R * 0.10, rr, rr * 0.62, 0, 0, TAU); ctx.stroke();
+      ctx.strokeStyle = C.flameGold; ctx.globalAlpha = clamp(0.92 * shockK, 0, 1); ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.ellipse(0, R * 0.10, rr, rr * 0.62, 0, 0, TAU); ctx.stroke();
+      if (!low) {
+        ctx.strokeStyle = C.white; ctx.globalAlpha = clamp(0.62 * shockK, 0, 1); ctx.lineWidth = 1.5;
+        ctx.beginPath(); ctx.ellipse(0, R * 0.10, rr * 0.985, rr * 0.62 * 0.985, 0, 0, TAU); ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    /* ---------- 3) main body: flame ring (rear half), pillar, wing fan, flash, banner ---------- */
+    if (mainA > 0.01) {
+      var ringRR = R * (0.86 + 0.06 * surge);
+      var gcy = R * 0.12;
+      /* ground fire ring: flattened white-gold ellipse anchoring the ring flames */
+      ctx.save();
+      ctx.strokeStyle = C.ink; ctx.globalAlpha = clamp(0.50 * mainA, 0, 1); ctx.lineWidth = 7;
+      ctx.beginPath(); ctx.ellipse(0, gcy, ringRR, ringRR * 0.62, 0, 0, TAU); ctx.stroke();
+      ctx.strokeStyle = C.flameGold; ctx.globalAlpha = clamp(0.85 * mainA, 0, 1); ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.ellipse(0, gcy, ringRR, ringRR * 0.62, 0, 0, TAU); ctx.stroke();
+      if (!low) {
+        ctx.strokeStyle = C.white; ctx.globalAlpha = clamp(0.48 * mainA, 0, 1); ctx.lineWidth = 1.5;
+        ctx.beginPath(); ctx.ellipse(0, gcy, ringRR * 0.97, ringRR * 0.62 * 0.97, 0, 0, TAU); ctx.stroke();
+      }
+      ctx.restore();
+      var nRing = low ? 4 : 8, iR;
+      for (iR = 0; iR < nRing; iR++) {
+        a = iR * TAU / nRing + 0.15 + 0.05 * Math.sin(ph + iR * 1.7);
+        if (Math.sin(a) > 0.02) continue;
+        len = R * (0.50 + 0.16 * hash(iR, aid + 7)) * surge * (0.45 + 0.55 * mainA);
+        wid = R * (0.075 + 0.026 * hash(iR, aid + 9));
+        flameTongue(ctx, Math.cos(a) * ringRR, gcy + Math.sin(a) * ringRR * 0.62, -PI / 2 + 0.16 * Math.sin(u * 5 + iR * 1.7 + ph), len, wid, 0.28 * Math.sin(iR * 2.1 + u * 3.6), mainA, low);
+      }
+      for (iR = 0; iR < (low ? 2 : 4); iR++) {
+        a = 0.6 + iR * TAU / (low ? 2 : 4) + 0.06 * Math.sin(ph + iR * 2.1);
+        if (Math.sin(a) > 0.02) continue;
+        flameTongue(ctx, Math.cos(a) * ringRR * 0.5, gcy + Math.sin(a) * ringRR * 0.5 * 0.62, -PI / 2 + 0.2 * Math.sin(u * 4.4 + iR), R * 0.48 * surge * (0.4 + 0.6 * mainA), R * 0.07, -0.24 * Math.sin(iR * 1.9 + u * 3.1), mainA, low);
+      }
+      /* central flame column behind the banner */
+      var nPil = low ? 3 : 6;
+      for (i = 0; i < nPil; i++) {
+        var fpx = (i - (nPil - 1) / 2) * R * 0.16 + R * 0.05;
+        var pLen = R * (i === (nPil - 1) / 2 ? 1.30 : (0.98 + 0.26 * hash(i, aid + 13))) * (0.50 + 0.50 * surge) * (0.30 + 0.70 * mainA);
+        var pWid = R * (0.125 + 0.04 * hash(i, aid + 15));
+        var lean = (i - (nPil - 1) / 2) * 0.055 + 0.10 * Math.sin(u * 5.2 + i * 1.3 + (aid & 7) * 0.2);
+        flameTongue(ctx, fpx, R * 0.34, -PI / 2 + lean, pLen, pWid, 0.22 * Math.sin(u * 4.6 + i * 1.9), mainA, low);
+      }
+      /* six-wing fan behind the banner */
+      var wingN = low ? 2 : 6;
+      for (i = 0; i < wingN; i++) {
+        side = i % 2 ? 1 : -1;
+        tier = Math.floor(i / 2);
+        ang = -PI / 2 + side * (0.42 + tier * 0.26 + 0.05 * Math.sin(u * 4.4 + i));
+        radialFeather(ctx, ang, R * 0.20, R * (0.90 - tier * 0.07) * (0.86 + 0.14 * surge), R * (0.075 - tier * 0.012), {
+          body: tier === 0 ? C.body : C.tone, hi: tier === 0 ? C.rim : C.tone, edge: C.rim,
+          tipStar: !low && tier < 2, tatter: !low, warm: true, tipBoost: tier === 0 ? 0.8 : 0.2
+        }, mainA, low, ph + 3 + i);
+      }
+      /* release flash, drawn over the flames/wings but under the banner so the crest stays readable */
+      if (flashK > 0.01) npFlash(ctx, 0, -R * 0.32, R * 1.75, flashK, low, C.flamePale, C.flameGold);
+      if (flashK > 0.004) centerFlash(ctx, flashK, clamp((u - 0.04) / 0.30, 0, 1), low, NP_SPEC);
+      pucelleBanner(ctx, 0, 0, R, u, mainA, low, dir, aid);
+    }
+
+    /* ---------- 4) environment: front ring flames, rising embers, dust, feather chips ---------- */
+    if (mainA > 0.01) {
+      var nFront = low ? 4 : 8;
+      for (i = 0; i < nFront; i++) {
+        a = i * TAU / nFront + 0.15 + 0.05 * Math.sin(ph + i * 1.7);
+        if (Math.sin(a) <= 0.02) continue;
+        len = R * (0.44 + 0.14 * hash(i, aid + 47)) * surge * (0.45 + 0.55 * mainA);
+        flameTongue(ctx, Math.cos(a) * ringRR, gcy + Math.sin(a) * ringRR * 0.62, -PI / 2 + 0.2 * Math.sin(u * 5 + i * 1.9), len, R * 0.075, 0.26 * Math.sin(i * 2.3 + u * 3.4), mainA, low);
+      }
+      /* dust puffs at the ground ring (2px stepped, blown outward) */
+      var nDust = low ? 4 : 12;
+      for (i = 0; i < nDust; i++) {
+        k = frac((u - 0.10) * 1.9 + hash(i, aid + 51));
+        a = hash(i, aid + 53) * TAU;
+        var dd = R * (0.62 + 0.62 * k);
+        x = Math.cos(a) * dd; y = Math.sin(a) * dd * 0.62 + R * 0.10 - k * R * 0.10;
+        px(ctx, x, y, 2 + (i % 2) * 2, 2, i % 2 ? C.rim : C.blueDim, mainA * (1 - k) * 0.55);
+      }
+      /* heat sparks rising from the flame ring, plus 2px feather chips */
+      var nEmb = low ? 4 : 16;
+      for (i = 0; i < nEmb; i++) {
+        k = frac((u - 0.08) * 1.25 + hash(i, aid + 61));
+        a = hash(i, aid + 63) * TAU;
+        dd = R * (0.32 + 0.62 * hash(i, aid + 65));
+        x = Math.cos(a) * dd + 6 * Math.sin(k * 6 + i);
+        y = Math.sin(a) * dd * 0.7 - k * R * 0.95 + R * 0.1;
+        var eCol = i % 4 === 0 ? C.white : (i % 3 === 0 ? C.flamePale : (i % 2 ? C.flameGold : C.tone));
+        px(ctx, x, y, 2, i % 5 === 0 ? 4 : 2, eCol, Math.sin(PI * clamp(k, 0.04, 0.96)) * (0.55 + 0.40 * mainA));
+        if (!low && i % 3 === 0) px(ctx, x - 2, y + 3, 2, 2, C.flameGold, (1 - k) * 0.55 * mainA);
+      }
+    }
+
+    /* ---------- 5) afterglow: residual flame wisps, ember column, ring ghosts, cross ---------- */
+    if (agl > 0.01) {
+      var agS = 1 - 0.25 * smooth(0.80, 1, u);
+      for (i = 0; i < (low ? 2 : 5); i++) {
+        var ax = (i - ((low ? 2 : 5) - 1) / 2) * R * 0.18 + 4;
+        var alen = R * (0.85 + 0.22 * hash(i, aid + 71)) * agS;
+        flameTongue(ctx, ax, R * 0.40, -PI / 2 + 0.12 * Math.sin(u * 5.6 + i * 1.4 + ph), alen, R * 0.075, 0.24 * Math.sin(u * 4.2 + i * 1.7), agl * 0.82, low);
+      }
+      for (i = 0; i < (low ? 2 : 6); i++) {
+        a = ph + i * TAU / 6 + 0.2;
+        arcRun(ctx, R * (0.80 + 0.04 * Math.sin(u * 5 + i)), a, a + 0.74, i % 2 ? C.flameGold : C.tone, 0.72 * agl, 2);
+        if (!low) arcRun(ctx, R * 0.802 + 2, a + 0.08, a + 0.66, C.white, 0.5 * agl, 1);
+      }
+      var nAg = low ? 4 : 18;
+      for (i = 0; i < nAg; i++) {
+        k = frac((u - 0.62) * 1.05 + hash(i, aid + 81));
+        a = hash(i, aid + 83) * TAU;
+        dd = R * (0.16 + 0.80 * hash(i, aid + 85));
+        y = -k * R * 1.35 + R * 0.25 + Math.sin(a) * dd * 0.35;
+        x = Math.cos(a) * dd + 5 * Math.sin(k * 7 + i);
+        px(ctx, x, y, 2, i % 4 === 0 ? 4 : 2, i % 3 === 0 ? C.white : (i % 2 ? C.flameGold : C.flamePale), Math.sin(PI * clamp(k, 0.05, 0.95)) * agl * 0.85);
+      }
+      /* residual cross star and a needle halo */
+      star4(ctx, 0, -R * 0.1, (low ? 8 : 14) * (0.7 + 0.3 * agS), u * 0.6, 0.90 * agl, low, true);
+      linePx(ctx, 0, -R * 1.02 * agS, 0, R * 0.55 * agS, C.flamePale, 0.55 * agl, 2);
+    }
+
+    /* ---------- 5b) readable nameplate above the caster-side anchor ---------- */
+    drawNpPlate(ctx, NP_SPEC, smooth(0.01, 0.06, u) * (1 - smooth(0.93, 1, u)), low);
+
+    ctx.restore();
+    return true;
+  }
+
+  /* ================================================================== */
   /* 10) ward.ring - banner sanctuary / NP peak                           */
+  /*     R >= 130 = La Pucelle NP (five-stage); small wards stay as-is.   */
   /* ================================================================== */
   function ward(ctx, fx, u, low, state, env) {
     if (!ctx || !fx) return false;
     u = clamp(+u || 0, 0, 1); low = !!low;
     var R = +fx.radius; if (!(R > 10)) R = 59;
+    if (R >= 130) return laPucelleWard(ctx, fx, u, low);
     var ox = +fx.x, oy = +fx.y; if (!isFinite(ox)) ox = 0; if (!isFinite(oy)) oy = 0;
     var ph = seedOf(fx), dir = sweepSign(fx);
     var big = R >= 110;

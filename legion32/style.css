@@ -6,7 +6,7 @@ h1,h2,h3,p{margin:0}h1,h2{font-family:'Microsoft YaHei',sans-serif;line-height:1
 @media(max-width:610px){.columns{display:block}.face img{height:64px}.sample canvas{width:105px}.badge{display:none}.logo{font-size:16px}#clock small{display:none}#clock strong{font-size:16px}#pause{font-size:12px}#status img.avatar{display:none}#clock{padding:7px 6px}}
 #sheet.freeze{background:transparent;justify-content:center;align-items:flex-end}#status .badge img{width:100%;height:100%;border:0}.shelf{scrollbar-color:#6797b2 #0b1d36}.sample canvas{max-height:25vh;object-fit:contain}
 .shelf{grid-auto-rows:41px;max-height:185px;scroll-snap-type:y proximity}.shelf button{min-height:0;scroll-snap-align:start;padding:5px 10px}.sample canvas{max-height:22vh}@media(max-height:705px){.shelf{max-height:137px}}@media(max-height:560px){.shelf{max-height:89px}}
-#ailments{position:absolute;top:80px;left:var(--edge);font-size:13px;color:#ffd596;font-weight:bold;text-shadow:1px 1px 3px #000}#ailments:not(:empty){background:#311733d8;padding:5px 8px;border-radius:4px}#boss:not(:empty){background:linear-gradient(90deg,transparent,#08182dde 15%,#08182dde 85%,transparent);padding:3px 0 0;text-shadow:0 1px 3px #000}#sheet{overscroll-behavior:contain}@media(max-height:560px){#ailments{top:55px}#boss{font-size:12px}}
+#ailments{position:absolute;top:80px;left:var(--edge);font-size:13px;color:#ffd596;font-weight:bold;text-shadow:1px 1px 3px #000}#ailments:not(:empty){background:none;padding:0;border-radius:0}#boss:not(:empty){background:linear-gradient(90deg,transparent,#08182dde 15%,#08182dde 85%,transparent);padding:3px 0 0;text-shadow:0 1px 3px #000}#sheet{overscroll-behavior:contain}@media(max-height:560px){#ailments{top:55px}#boss{font-size:12px}}
 #sheet.gallery{background:transparent;display:block;padding:0;pointer-events:none}.studyLine{position:absolute;display:flex;gap:10px;align-items:center;pointer-events:auto;justify-content:center;width:100%;flex-wrap:wrap}.studyLine.top{top:13px}.studyLine.bottom{bottom:15px;flex-direction:column;gap:5px}.studyLine small{background:#091529c9;padding:3px 12px;color:#fff2c7;border-radius:5px}.studyNav{display:flex;gap:5px}.studyLine button{background:#0b1e32df;color:#c4daf1;font-size:14px;padding:8px 16px;border-color:#9cc4cf55}.studyLine button.on{color:#ffda94;border-color:#f6c880;background:#224160}.studyNav button:has(img){padding:3px}.studyNav .avatar{display:block;height:45px;width:45px;border:0}@media(max-height:560px),(max-width:800px){.studyLine button{min-height:32px;font-size:12px;padding:5px 6px}.studyLine{gap:5px}.studyLine.top{top:4px}.studyLine.bottom{bottom:4px}.studyNav .avatar{width:29px;height:29px}.studyLine small{font-size:10px}.studyNav{gap:2px}}
 
 .roster{grid-template-columns:repeat(3,1fr);gap:7px;margin:10px 0}.face img{height:clamp(55px,12vh,115px)}.studyLine.top{gap:4px}.studyNav button{padding-inline:clamp(6px,1vw,16px)}@media(max-width:950px){.studyLine.top button{font-size:12px;padding:5px}.studyLine.top{top:6px}.face img{height:47px}}
@@ -149,4 +149,29 @@ body:has(.walkView) #hud[hidden]>:not(#joy){display:none!important}
  #tourHint{font-size:12px;bottom:max(10px,env(safe-area-inset-bottom))}
  .routeHead{top:max(5px,env(safe-area-inset-top));gap:9px;font-size:12px}.routeHead strong{font-size:15px}
  #sheet.walkView #tourPins button{font-size:11px;padding:3px 5px;min-height:20px}
+}
+
+/* V4 HUD pass: compact + slightly lowered main status, transparent ailment text.
+   Layout only; every combat/status value still comes from app.js updateHud(). */
+#hud{--statusTop:max(22px,env(safe-area-inset-top))}
+#status{top:var(--statusTop);left:var(--edge);gap:7px;min-width:0;max-width:none;padding:4px 9px;font-size:12px;line-height:1.3}
+#status>div{min-width:74px!important}
+#status .avatar{width:34px;height:34px;flex:0 0 34px}
+#status .bar{height:6px;margin:2px 0}
+#status .bar.np{height:4px}
+#status .badge{width:28px;height:28px;padding:2px}
+#ailments{top:calc(var(--statusTop) + 47px);left:var(--edge);padding:0;background:none;font-size:12px;line-height:1.3;letter-spacing:.02em;color:#ffe0a0;text-shadow:0 1px 0 #06101c,1px 0 0 #06101c,-1px 0 0 #06101c,0 -1px 0 #06101c,0 2px 3px #000}
+#ailments:not(:empty){background:none;padding:0;border-radius:0}
+@media(max-height:560px),(max-width:850px){
+ #hud{--statusTop:max(8px,env(safe-area-inset-top))}
+ #status{top:var(--statusTop);left:max(5px,env(safe-area-inset-left));gap:5px;min-width:0;max-width:none;padding:3px 6px;font-size:11px;line-height:1.25}
+ #status>div{min-width:64px!important}
+ #status .avatar{width:25px;height:25px;flex-basis:25px}
+ #status .bar{height:5px;margin:2px 0}
+ #status .bar.np{height:3px}
+ #status .badge{width:24px;height:24px;padding:1px}
+ #ailments{top:calc(var(--statusTop) + 39px);left:max(6px,env(safe-area-inset-left));font-size:11px}
+}
+@media(max-width:610px){
+ #status>div{min-width:68px!important}
 }

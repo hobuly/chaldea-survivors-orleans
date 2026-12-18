@@ -321,7 +321,7 @@ function kit(c,m,attackScale=1){
  np=v=>m.np=Math.min(100,Math.max(0,m.np+v*(m.npMul||1))),
  due=(key,d)=>{if(now(m,key)>t)return false;m.clock[key]=t+d;return true},
  near=(a,r,f)=>s.enemies.filter(e=>living(e)&&D(a,e)<=r+e.r&&(!f||f(e))).sort((e,b)=>D(a,e)-D(a,b)),
- fx=(kind,a,params={})=>c.fx(kind,{owner:m.uid,x:a.x,y:a.y,color,shape:'circle',radius:20,end:t+.28,...params}),
+ fx=(kind,a,params={})=>{const f=c.fx(kind,{owner:m.uid,x:a.x,y:a.y,color,shape:'circle',radius:20,end:t+.28,...params});if(m.actionKind==='np'&&Number.isFinite(m.npAt)&&t-m.npAt>=0&&t-m.npAt<1.8&&f.end<t+.9)f.end=t+.9;return f},
  ray=(kind,a,b,w,l=.25,opts={})=>fx(kind,a,{shape:'line',x2:b.x,y2:b.y,width:w,angle:A(a,b),end:t+l,...opts}),
  later=(d,k,v)=>m.pending.push({at:t+d,k,...v,...(attackScale!==1?{attackScale}:{})}),
  push=(e,a,d)=>{if(!e.boss&&!e.retired){const x=d*(e.elite?.2:e.traits.heavy?.46:1);e.pullX=(e.pullX||0)+Math.cos(a)*x;e.pullY=(e.pullY||0)+Math.sin(a)*x}},

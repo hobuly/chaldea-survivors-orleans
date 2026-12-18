@@ -1346,9 +1346,9 @@ function buildFlora(s){
  // 外野区块里的椭圆麦田（与贴图同一公式）
  if(tile?.country)Land32.stalks(Country32.tile(w,tile.i,tile.j),add);
  else if(tile){const z=tile;
-  for(let gy=460;gy<780;gy+=7)for(let gx=0;gx<340;gx+=9){
+  for(let gy=460;gy<780;gy+=6)for(let gx=0;gx<340;gx+=8){
    const tx=gx/2+hash(gx+z.x,gy+z.y)*4,ty=gy/2+hash(gy+z.y,gx+z.x)*3;
-   if(((tx-86+15*sin(ty*.03))/77)**2+((ty-310)/74)**2<.9&&((tx+ty*.23)%21)>2.5)add(round(z.x+tx*2),round(z.y+ty*2),true,24+hash(gx+z.x,gy+z.y)*12,hash(gy,gx+z.x+z.y));
+   if(((tx-86+15*sin(ty*.03))/77)**2+((ty-310)/74)**2<.9&&((tx+ty*.23)%21)>2.5)add(round(z.x+tx*2),round(z.y+ty*2),true,27+hash(gx+z.x,gy+z.y)*14,hash(gy,gx+z.x+z.y));
   }
  }
  const rows=[...map.values()].sort((a,b)=>a.y-b.y);

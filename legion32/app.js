@@ -1,7 +1,7 @@
 (function(){
 'use strict';
 const $=id=>document.getElementById(id),canvas=$('field'),sheet=$('sheet'),hud=$('hud'),N=O27Core.names,H=O27Heroes,heroes=['medusa','jeanne','artoria','alter','kiyohime','elizabeth','castoria','marie','jalter'],key='orleans32_trial_',qs=new URLSearchParams(location.search);
-const tags={jalter:['AVENGER','旗刺烙下咒印。移出约一个身位引爆，或原地叠满三层。宝具引爆全部印记。'],medusa:['RIDER','将冲锋的敌人拖进视野，石化空中的飞龙。'],jeanne:['RULER','迎面截住冲锋，再向前走，推出整道旗光。'],artoria:['SABER','贯穿敌阵，利用前进、急停和撤步改变剑势。'],alter:['SABER','留下黑色余烬，折返回去引爆整条路。'],kiyohime:['BERSERKER','绕着猎物移动，让追击的火焰扫过人群。'],elizabeth:['LANCER','架起舞台，吸引观众，听得越久反应越强。'],castoria:['CASTER','布下星阵，离开后让术式自行补完。'],marie:['RIDER','沿弧线疾跑，让白马抄近路穿过追兵。']};
+const tags={jalter:['AVENGER','旗刺叠加，引爆咒印。'],medusa:['RIDER','拖近敌人，石化飞龙。'],jeanne:['RULER','截住冲锋，推出旗光。'],artoria:['SABER','贯穿敌阵，调整剑势。'],alter:['SABER','留下黑焰，折返引爆。'],kiyohime:['BERSERKER','绕行引火，扫过人群。'],elizabeth:['LANCER','架起舞台，吸引敌人。'],castoria:['CASTER','布下星阵，离场成术。'],marie:['RIDER','弧线疾跑，白马穿行。']};
 const read=(a,def=null)=>{try{return JSON.parse(localStorage.getItem(key+a))??def}catch{return def}};
 let noSave=false,adaptiveLow=false,slowFrames=0,lastDrawFrame=-1,calmFrames=0,burstUntil=0,drawAt=0;
 function store(a,obj){try{if(obj)localStorage.setItem(key+a,JSON.stringify(obj));else localStorage.removeItem(key+a)}catch{noSave=true}}
@@ -15,6 +15,7 @@ function reduced(s){
  return adaptiveLow||s.time<burstUntil
 }
 let game,s,mode,hero='medusa',skill='',difficulty='story',settings=read('prefs',{low:matchMedia('(pointer:coarse)').matches,silent:false,right:false,fixed:false}),ac,keys=new Set,stick=null,prev=0,lastSave=-1,lastHud=-1,first=!read('history')?.runs,seen=0,hit=0,history=read('history',{records:[],runs:0,won:0}),inspect=qs.has('debug');
+const jalterOpen=()=>history.won>0||history.jalterUnlocked===true;
 const esc=v=>String(v??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
 const sec=t=>String(Math.floor(t/60)).padStart(2,'0')+':'+String(Math.floor(t%60)).padStart(2,'0');
 const face=id=>'<img class="avatar" src="'+asset27('assets/portraits/'+id+'.png')+'" alt="'+N[id]+'">';
@@ -32,30 +33,30 @@ function show(kind,body,cls=''){
 settings.sunlight??=true;
 const prefs=()=>'<div class="row compact">'+[['sunlight','云影日照'],['low','精简特效'],['silent','静音'],['right','右手摇杆'],['fixed','固定摇杆']].map(([k,n])=>button('toggle:'+k,(settings[k]?'✓ ':'')+n,settings[k]?'on':'quiet')).join('')+'</div>';
 function home(){
- if(mode==='walk'||mode==='route')tour=null;if(mode==='sun'){sunScene=null;frozenAt=null}if(mode==='gallery'){settings.classic=beforeGallery;study=null}let save=read('save');s=null;game=null;show('home','<div class="sheetwide"><header class="row between"><div class="logo">迦勒底幸存者</div><div class="row"><span class="mark">非官方同人　/　军团试炼 · 32</span>'+fullButton()+'</div></header><div class="intro"><div class="label">第一特异点　 ·　 A.D. 1431</div><h1>邪龙百年战争<br><span class="goldtext">奥尔良</span></h1><p>百人军团压境。向西突围，留意从四周赶来的散兵。八分钟内，击破邪龙、魔术师与龙之魔女。</p><small class="phonehint">百人军团从右侧逼近 · 往左突围，贴身会掉血</small><div class="row">'+[['story','剧情'],['training','修炼'],['hell','炼狱']].map(([k,v])=>button('difficulty:'+k,v,k===difficulty?'on':'')).join('')+'</div><div class="gap"></div><small>'+({story:'标准敌群　·　完整章节',training:'普通敌人生命 +15%　·　直伤 +10%　·　阵形换侧',hell:'普通敌人生命 +30%　·　直伤 +20%　·　混合兵种'})[difficulty]+'</small><div class="row">'+button('select','选择队长　›','gold big')+button('drills','战斗练习','on')+(save?button('load','继续 '+N[save.party[0].defId]+' · '+sec(save.time),'big'):'')+'</div></div><footer class="row between"><div class="row">'+button('log','观测记录　'+history.records.length)+button('guide','章节情报')+button('walk','自由跑图','on')+button('world','世界地图','on')+button('sun','云影对照')+button('gallery','光影预览')+button('duel','黑贞双形态','on')+'</div>'+prefs()+'</footer></div>','home')
+ if(mode==='walk'||mode==='route')tour=null;if(mode==='sun'){sunScene=null;frozenAt=null}if(mode==='gallery'){settings.classic=beforeGallery;study=null}let save=read('save');s=null;game=null;show('home','<div class="sheetwide"><header class="row between"><div class="logo">迦勒底幸存者</div><div class="row"><span class="mark">非官方同人　/　军团试炼 · 32</span>'+fullButton()+'</div></header><div class="intro"><div class="label">第一特异点　 ·　 A.D. 1431</div><h1>邪龙百年战争<br><span class="goldtext">奥尔良</span></h1><p>百人军团压境。向左突围，八分钟内击破三位首领。</p><small class="phonehint">左侧突围 · 贴身会掉血</small><div class="row">'+[['story','剧情'],['training','修炼'],['hell','炼狱']].map(([k,v])=>button('difficulty:'+k,v,k===difficulty?'on':'')).join('')+'</div><div class="gap"></div><small>'+({story:'标准 · 完整章节',training:'敌血 +15% · 直伤 +10%',hell:'敌血 +30% · 直伤 +20%'})[difficulty]+'</small><div class="row">'+button('select','选择队长　›','gold big')+button('drills','战斗练习','on')+(save?button('load','继续 '+N[save.party[0].defId]+' · '+sec(save.time),'big'):'')+'</div></div><footer class="row between"><div class="row">'+button('log','记录 '+history.records.length)+button('guide','情报')+button('walk','跑图','on')+button('world','地图','on')+button('sun','云影')+button('gallery','预览')+button('duel','黑贞','on')+'</div>'+prefs()+'</footer></div>','home')
 }
 const observations={'桥下那声响':'飞龙化石坠入浅水，砸中了另一只敌人。','雾散的时候':'热石在水中裂开，击伤了引燃它的首领。','被借走的路':'狼人沿你打开的缺口追了过来。','少了一边':'魔女再次举旗时，空中少了一只护卫。','井边那盏灯':'离开时空荡荡的井边，现在有人等你。','不必等我':'救下的守军已升任小队长，在终战带队归来。','今天换条路':'你躲开整轮墨点，还把书页引到了吉尔脚下。','独自抵达':'两次拒绝招募，独自击败最后的首领。','她绕了远路':'玛丽的白马一次穿过了至少十个目标。'};
 function info(log){
- const content=log?'<p>已出击 '+history.runs+' 局　·　通关 '+history.won+' 局</p><div class="list">'+(history.records.map(x=>'<div><b>'+esc(x)+'</b>　'+esc(observations[x])+'</div>').join('')||'<p class="sub">在战斗中发现新的现象后会自动记录，无属性奖励。</p>')+'</div>':'<div class="list"><div><b>只管走位</b>　WASD、方向键或单指拖动。攻击与宝具自动释放。金色实心点是全队唯一受击点。避开橙红双线和收缩圈。</div><div><b>军团试炼</b>　开场右侧百人，第二队从下方靠近。先向左突围，随后注意上方和左侧的狼群。散兵会从视野外绕过军阵，长跑时留意前方和两翼。多人贴身会持续挤压，盾挡闪蓝，受伤溅血。击破旗手能让整队短暂溃散。箭雨最多同时出现五个落点。</div><div><b>两次召唤</b>　30 秒与 130 秒可招同伴，也可拒绝，换一次个人强化。三人同场，共用队长生命。暂停后可消耗三划令咒。</div><div><b>两次救援</b>　靠近青色提示救人。守军会跟随或回井边。无人获救也能通关。浅水冷却热石，留意热裂和燃烧的草地。</div><div><b>三场决战</b>　4:00 横移诱使法夫纳撞墙，5:10 起把吉尔引进墨迹。破绽期间从者伤害提高 35%。6:00 起黑贞领双翼压阵。前一战结束至少两秒后才会交接。半血时她吸收灵脉，留意两道火环的缺口。</div><div><b>出场者</b>　'+Object.values(Art.enemies).join(' · ')+'</div></div>';
- show('info','<div class="panel"><div class="row between"><h2>'+(log?'迦勒底观测记录':'奥尔良作战简报')+'</h2>'+button('home','返回')+'</div><div class="rule"></div>'+content+'</div>')
+ const content=log?'<p>已出击 '+history.runs+' 局　·　通关 '+history.won+' 局</p><div class="list">'+(history.records.map(x=>'<div><b>'+esc(x)+'</b>　'+esc(observations[x])+'</div>').join('')||'<p class="sub">暂无记录。</p>')+'</div>':'<div class="list"><div><b>操作</b>　WASD/方向键/单指拖动；自动攻击。</div><div><b>军团</b>　先向左突围，留意四周散兵；贴身会掉血。</div><div><b>同伴</b>　30 秒和 130 秒可招同伴，或换强化。</div><div><b>救援</b>　靠近青色标记救人；守军可跟随或回营。</div><div><b>首领</b>　4:00 法夫纳　·　5:10 吉尔　·　6:00 黑贞。</div><div><b>出场者</b>　'+Object.values(Art.enemies).join(' · ')+'</div></div>';
+ show('info','<div class="panel"><div class="row between"><h2>'+(log?'观测记录':'章节情报')+'</h2>'+button('home','返回')+'</div><div class="rule"></div>'+content+'</div>')
 }
 const drills32=[
- ['stone','石像连爆','30 秒','美杜莎已开启魔眼，面朝人群击碎石像。'],
- ['fafnir','法夫纳','冲撞','把它引向障碍，红线锁定后横移。'],
- ['gillesCaster','吉尔','墨迹','引他踏入墨迹，看到「封」就转向。'],
- ['rulerAlter','黑贞','双火环','半血后连过两次缺口，再躲冲锋。']
+ ['stone','石像连爆','30 秒','面向人群击碎石像。'],
+ ['fafnir','法夫纳','冲撞','引向障碍，红线锁定后横移。'],
+ ['gillesCaster','吉尔','墨迹','引他踩墨，见「封」转向。'],
+ ['rulerAlter','黑贞','双火环','半血后过两道环缺口，再躲冲锋。']
 ];
 function drills(){
  clear();s=null;game=null;
  const cards=drills32.map(([id,title,tag,hint])=>button('drill:'+id,'<span>'+tag+'</span><strong>'+title+'</strong><small>'+hint+'</small>','drillCard')).join('');
- show('drills','<div class="panel drillPanel"><div class="row between"><h2>战斗练习</h2><div class="row">'+fullButton()+button('home','返回章节')+'</div></div><p>美杜莎带队 · 首领战限时两分钟 · 不影响章节存档</p><div class="drillGrid">'+cards+'</div></div>')
+ show('drills','<div class="panel drillPanel"><div class="row between"><h2>战斗练习</h2><div class="row">'+fullButton()+button('home','返回章节')+'</div></div><p>限时两分钟 · 不影响存档</p><div class="drillGrid">'+cards+'</div></div>')
 }
 function select(reset=false){
  if(reset)skill='';
  const pool=H.pools[hero].filter(o=>!o.need),item=pool.find(k=>k.id===skill)||pool[0];skill=item.id;
- let roster=heroes.map(id=>button('hero:'+id,'<img src="'+asset27('assets/portraits/'+id+'.png')+'"><span>'+N[id]+'</span>','face '+(hero===id?'on':''))).join('');
+ let roster=heroes.map(id=>{const locked=id==='jalter'&&!jalterOpen();return button('hero:'+id,'<img src="'+asset27('assets/portraits/'+id+'.png')+'"><span>'+N[id]+(locked?' · 通关解锁':'')+'</span>','face '+(hero===id?'on':'')+(locked?' locked':''),locked)}).join('');
  let list=pool.map((o,i)=>button('skill:'+i,esc(o.title),skill===o.id?'on':'')).join('');
- show('select','<div class="sheetwide"><div class="row between"><div><div class="label">奥尔良　/　出击编成</div><h2>选择队长</h2></div><div class="row">'+fullButton()+button('home','返回章节')+'</div></div><div class="columns"><div><div class="roster">'+roster+'</div><div class="row between"><small>九位从者已全部开放</small>'+button('random','随机组合','quiet')+'</div></div><div><div class="sample"><canvas id="sample" width="214" height="191"></canvas><div><span class="label">'+tags[hero][0]+'</span><h2>'+N[hero]+'</h2><p>'+tags[hero][1]+'</p></div></div><b>起始能力</b>　<small>任选一项 · 可滚动查看</small><div class="shelf">'+list+'</div><div class="description"><b>'+esc(item.title)+'</b><span>'+esc(item.desc)+'</span></div></div></div><footer class="row between"><small>'+(read('save')?'出击会替换本章的临时存档。':'单指拖动或 WASD 移动　·　自动攻击')+'</small>'+button('start','出击　›','gold big')+'</footer></div>','setup')
+ show('select','<div class="sheetwide"><div class="row between"><div><div class="label">出击编成</div><h2>选择队长</h2></div><div class="row">'+fullButton()+button('home','返回章节')+'</div></div><div class="columns"><div><div class="roster">'+roster+'</div><div class="row between"><small>'+(jalterOpen()?'九位从者已开放':'通关一次解锁黑贞')+'</small>'+button('random','随机组合','quiet')+'</div></div><div><div class="sample"><canvas id="sample" width="214" height="191"></canvas><div><span class="label">'+tags[hero][0]+'</span><h2>'+N[hero]+'</h2><p>'+tags[hero][1]+'</p></div></div><b>起始能力</b> <small>任选一项</small><div class="shelf">'+list+'</div><div class="description"><b>'+esc(item.title)+'</b><span>'+esc(item.desc)+'</span></div></div></div><footer class="row between"><small>'+(read('save')?'出击会替换本章的临时存档。':'WASD/拖动移动 · 自动攻击')+'</small>'+button('start','出击　›','gold big')+'</footer></div>','setup')
 }
 let resizeFrame=0;
 function resize(){
@@ -169,7 +170,7 @@ function result(){
   show('result','<div class="panel drillPanel"><div class="label">战斗练习　/　'+label+'</div><h2>'+note+'</h2><p>'+duration+'　·　'+s.kills+' 斩　·　承伤 '+Math.round(stats.damageTaken)+'</p>'+report()+'<div class="row">'+button('drill:'+s.drill,'再练一次','gold')+button('drills','换个对手')+button('home','返回章节')+'</div></div>');
   return
  }
- if(win)history.won++;
+ if(win){history.won++;if(s.boss?.defeated?.rulerAlter!=null)history.jalterUnlocked=true;}
  history.records=[...new Set([...history.records,...s.records])];store('history',history);store('save',null);
  const title=win?'特异点修复':s.phase==='dead'?'队长倒下了':'作战超时';
  const detail=win?'龙旗落下，灵脉归于平静。':s.phase==='dead'?'最后一击　'+(cause?esc(Art.enemies[cause.source]||cause.reason)+'　−'+cause.amount.toFixed(1):'来源未记录'):'八分钟已过，终战仍未结束。';
@@ -287,15 +288,15 @@ function act(str){
  else if(k==='world'){scenery=7;mapSeed=1217;clockOverride=null;gallery()}
  else if(k==='newland'){mapSeed=mapSeed===1217?1276:mapSeed===1276?1262:mapSeed===1262?1269:(Date.now()>>>0)||1217;clockOverride=null;study=null;epoch=performance.now();gallery(true)}
  else if(k==='clock'){clockOverride=v==='auto'?null:+v;epoch=performance.now();gallery(true)}
- else if(k==='atlasRun'){hero=galleryId;settings.classic=false;study=null;launch({leader:hero,seed:mapSeed,difficulty,scenario:'free'})}
+ else if(k==='atlasRun'){if(galleryId==='jalter'&&!jalterOpen())return;hero=galleryId;settings.classic=false;study=null;launch({leader:hero,seed:mapSeed,difficulty,scenario:'free'})}
  else if(k==='gallery'){scenery=0;gallery()}else if(k==='duel'){scenery=6;galleryId='jalter';gallery()}
  else if(k==='scene'){scenery=+v;epoch=performance.now();if(scenery===6){galleryId='jalter';settings.classic=false;clockOverride=null}if(scenery>=7)settings.classic=false;gallery(true)}
  else if(k==='row'){galleryId=v;gallery(true)}
  else if(k==='difficulty'){difficulty=v;home()}
- else if(k==='hero'){hero=v;select(true)}
- else if(k==='random'){hero=heroes[Math.floor(Math.random()*heroes.length)];const p=H.pools[hero].filter(k=>!k.need);skill=p[Math.floor(Math.random()*p.length)].id;select()}
+ else if(k==='hero'){if(v==='jalter'&&!jalterOpen())return;hero=v;select(true)}
+ else if(k==='random'){const open=heroes.filter(id=>id!=='jalter'||jalterOpen());hero=open[Math.floor(Math.random()*open.length)];const p=H.pools[hero].filter(k=>!k.need);skill=p[Math.floor(Math.random()*p.length)].id;select()}
  else if(k==='skill'){skill=H.pools[hero].filter(o=>!o.need)[+v].id;const h=document.querySelector('.shelf').scrollTop,k=sheet.scrollTop;select();document.querySelector('.shelf').scrollTop=h;sheet.scrollTop=k}
- else if(k==='start')launch({leader:hero,skill,difficulty,seed:first?1217:Date.now()>>>0,scenario:'free'}),first=false;
+ else if(k==='start'){if(hero==='jalter'&&!jalterOpen()){hero='medusa';skill='';select(true);return}launch({leader:hero,skill,difficulty,seed:first?1217:Date.now()>>>0,scenario:'free'}),first=false}
  else if(k==='retry')launch({leader:hero,skill:s.startSkill||skill,difficulty,seed:s.seed,scenario:s.scenario});
  else if(k==='resume')pause();
  else if(k==='leave'&&s.drill)drills();
@@ -528,5 +529,5 @@ function frame(ms){
  prev=ms;requestAnimationFrame(frame)
 }
 window.APP={pause,launch,act,fullscreen,get game(){return game},get mode(){return mode},get state(){return s}};
-Art.ready.then(()=>{home();const id=qs.get('hero'),test=qs.get('scenario');if(qs.get('scene')==='walk'||window.START_WALK32)walkStart();else if(qs.get('scene')==='sun')sunView();else if(drills32.some(d=>d[0]===qs.get('drill')))launch({drill:qs.get('drill'),seed:1217,difficulty});else if(heroes.includes(id)||['A','B','C'].includes(test))launch({leader:id,skill:qs.get('card'),seed:+qs.get('seed')||1217,difficulty,scenario:test||'free'});requestAnimationFrame(frame)}).catch(OrleansBoot.fatal);
+Art.ready.then(()=>{home();const id=qs.get('hero'),test=qs.get('scenario');if(qs.get('scene')==='walk'||window.START_WALK32)walkStart();else if(qs.get('scene')==='sun')sunView();else if(drills32.some(d=>d[0]===qs.get('drill')))launch({drill:qs.get('drill'),seed:1217,difficulty});else if(heroes.includes(id)&&(id!=='jalter'||jalterOpen())||['A','B','C'].includes(test))launch({leader:id,skill:qs.get('card'),seed:+qs.get('seed')||1217,difficulty,scenario:test||'free'});requestAnimationFrame(frame)}).catch(OrleansBoot.fatal);
 })();

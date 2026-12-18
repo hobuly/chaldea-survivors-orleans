@@ -209,11 +209,11 @@ function water(s,visible){
 }
 function stalks(p,add){
  if(!p.farms.length)return;
- for(let gy=0;gy<800;gy+=10)for(let gx=0;gx<800;gx+=10){
-  const x=p.x+gx+floor(hash(p.x+gx,p.y+gy,651)*10),y=p.y+gy+floor(hash(p.y+gy,p.x+gx,931)*10);
+ for(let gy=0;gy<800;gy+=8)for(let gx=0;gx<800;gx+=8){
+  const x=p.x+gx+floor(hash(p.x+gx,p.y+gy,651)*8),y=p.y+gy+floor(hash(p.y+gy,p.x+gx,931)*8);
   const k=C.cropAt(x,y,p.farms);
   if(!k||k>6||C.roadGap(x,y,p.roads,24)<14)continue;
-  add(x,y,true,(k<=3?23:18)+hash(x,y,512)*13,hash(y,x,551),k>3)
+  add(x,y,true,(k<=3?26:21)+hash(x,y,512)*14,hash(y,x,551),k>3)
  }
 }
 g.Land32={init:k=>K=k,paint,water,stalks};

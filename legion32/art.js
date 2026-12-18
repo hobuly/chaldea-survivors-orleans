@@ -1176,6 +1176,62 @@ function burnAt32(x,y,time){
  const rec=burnChunks32.get(floor(x/512)+','+floor(y/512));
  return rec?rec.burn.burnAt(x,y,time):0;
 }
+function burnPalette32(kind){
+ if(kind==='black')return {char:'#2c2130',rim:'#a88abd',hot:'#f5e9ff',ember:'#cba0de'};
+ if(kind==='dragon')return {char:'#392019',rim:'#d8a987',hot:'#fff2de',ember:'#dfae7f'};
+ return {char:'#332019',rim:'#dea36d',hot:'#fff0cf',ember:'#e99d5f'};
+}
+// Wildfire is an irregular expanding burn ring, not a trail/rod. Pure render: no state writes.
+function drawBurnBloom32(s,ems,now,isLow){
+ const groups=new Map();
+ for(const e of ems){
+  if(e.source==null)continue;
+  let g=groups.get(e.source);
+  if(!g){g={x:e.x,y:e.y,start:e.start,end:e.end,kind:e.kind};groups.set(e.source,g)}
+  else{if(e.start<g.start){g.x=e.x;g.y=e.y;g.start=e.start}g.end=Math.max(g.end,e.end);if(e.kind==='dragon')g.kind='dragon'}
+ }
+ let drawn=0;const cap=isLow?4:8;
+ for(const [id,g] of groups){
+  if(drawn>=cap)break;
+  if(!(g.start<=now)||now>g.end+0.9)continue;
+  if(g.x<camX-130||g.x>camX+vw+130||g.y<camY-130||g.y>camY+vh+130)continue;
+  const age=now-g.start,R=Math.min(92,14+9*age),life=now<=g.end?1:clamp(1-(now-g.end)/.9,0,1);
+  const fade=clamp(life*(.55+.45*clamp(age/.6,0,1)),0,1),p=burnPalette32(g.kind);
+  const idn=Math.abs(Math.floor(Number(id)||0)),seed=Wild30.hash(g.x*.17,g.y*.13,idn+17);
+  const N=isLow?22:40,rad=a=>R*(1+.28*sin(a*2+seed*5)+.16*sin(a*3+now*.7+seed*2)+.10*sin(a*7-now*1.3+seed*4)+.06*sin(a*11+seed*7));
+  c.save();c.globalAlpha=fade*.34;c.fillStyle=p.char;c.beginPath();
+  for(let i=0;i<N;i++){const a=i/N*TAU,rr=rad(a)*.86,x=g.x+cos(a)*rr,y=g.y+sin(a)*rr*.84;i?c.lineTo(x,y):c.moveTo(x,y)}
+  c.closePath();c.fill();c.restore();
+  c.save();c.globalAlpha=fade*.82;
+  for(let i=0;i<N;i++){
+   const a=i/N*TAU,rr=rad(a),gap=Wild30.hash(i*3.1+idn,g.start*7+seed,seed*13+5);
+   if(gap<.26)continue;
+   const px=Math.round(g.x+cos(a)*rr),py=Math.round(g.y+sin(a)*rr*.84);
+   box(px-1,py-1,gap>.62?3:2,2,gap>.8?p.hot:(gap>.45?p.rim:p.ember));
+  }
+  // Scattered interior embers, not a second target ring.
+  if(!isLow)for(let i=0;i<9;i++){
+   const a=Wild30.hash(i+idn,seed,now*.8+3)*TAU,rr=R*(.22+.48*Wild30.hash(i+3,seed+1,g.start*5));
+   box(g.x+cos(a)*rr,g.y+sin(a)*rr*.84,2,2,i%3?p.ember:p.hot);
+  }
+  const tongues=isLow?5:8;
+  for(let j=0;j<tongues;j++){
+   const a=j/tongues*TAU+seed*2.1+.12*sin(now*.8+j),rr=rad(a)*.86;
+   const f=.65+.35*sin(now*3.2+j*2.1+seed*9),hh=Math.max(2,Math.round((6+8*f)*(isLow?.6:1)*(.55+.45*clamp(now-g.start,.2,1))));
+   const x=Math.round(g.x+cos(a)*rr),y=Math.round(g.y+sin(a)*rr*.84);
+   box(x-1,y-hh,2,hh,p.ember);if(f>.6)box(x,y-hh-1,2,2,p.hot);
+  }
+  const n=isLow?4:8;
+  for(let i=0;i<n;i++){
+   const h1=Wild30.hash(i+idn*7,g.start*5,31),h2=Wild30.hash(i*3+2,idn,g.start*9+11),a=h1*TAU;
+   if(Wild30.hash(i,g.start*13,now*1.7)>.92)continue;
+   const rr=rad(a)*(.95+h2*.22*Math.min(1,age/2));
+   box(g.x+cos(a)*rr+sin(now*.9+i+seed)*6*Math.min(1,age)-1,g.y+sin(a)*rr*.84-Math.min(26,h2*20*age)-1,2,2,p.ember);
+  }
+  c.restore();
+  drawn++;
+ }
+}
 function firePass(s,visible){
  fireReset32(s);fireS32=s;
  const fires=s.world.fires;
@@ -1201,11 +1257,14 @@ function firePass(s,visible){
   oval(o.x,o.y,o.r,o.r,'#b4e9ef33');oval(o.x,o.y,o.r,o.r,'#b8d4d7',2);
   if(!low)for(let j=0;j<6;j++)box(o.x+sin(o.x+j*9)*o.r*.6,o.y-frac(t*.94+j*.17)*38,6,8,'#ddf5fe70');
  }
+ drawBurnBloom32(s,fireLast32,t,low);
  if(!window.Particles32||!Particles32.draw||!fireLast32.length)return;
  const front=s.world.fronts.find(f=>f.left>0&&visible(f,400));
- const drift=front&&Number.isFinite(front.dir)?.5*cos(front.dir*TAU/4):.35*sin(t*.48+s.seed%19);
+ const drift=front&&Number.isFinite(front.dir)?.5*cos(front.dir*TAU/8):.35*sin(t*.48+s.seed%19);
  Object.assign(view32,{time:t,low,wind:clamp(drift+.12*sin(t*1.31),-1,1),camX,camY,vw,vh,glow:!low});
- Particles32.draw(c,fireLast32,view32);
+ // Drop the source link only for this draw call: each cell gets a flame, but Particles32 no longer stitches a straight trail across cells.
+ const flameView=fireLast32.map(e=>e.source==null?e:Object.assign({},e,{source:null,parentCell:null,from:null}));
+ Particles32.draw(c,flameView,view32);
 }
 function fireEdges(s,visible){
  for(const o of s.world.fires){

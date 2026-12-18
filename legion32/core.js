@@ -178,6 +178,17 @@ function create(opts={}){
   if(e.boss&&e.vulnerableUntil>s.time&&source?.defId)dmg*=1.35;
   const take=Math.min(e.hp,dmg);e.hp-=take;e.hitAt=s.time;e.lastMeta={...meta,by:source?.uid};s.stats.damage+=take;
   if(source?.defId)source.damageDealt=(source.damageDealt||0)+take;
+  // A single non-periodic hit over 60% of max health knocks normal/elite monsters back; bosses brace.
+  if(!e.boss&&!meta.periodic&&!meta.ground&&dmg>e.maxHp*.6){
+   const ox=Number.isFinite(source?.x)?source.x:null,oy=Number.isFinite(source?.y)?source.y:null;
+   let dx=ox==null?Math.cos(e.angle||0):e.x-ox,dy=oy==null?Math.sin(e.angle||0):e.y-oy;
+   const d=Math.hypot(dx,dy);
+   if(d<.001){dx=Math.cos(e.angle||0);dy=Math.sin(e.angle||0)}
+   else{dx/=d;dy/=d}
+   const force=Math.min(110,26+120*(dmg/e.maxHp-.6));
+   c.move(e,dx*force,dy*force);e.kick=Math.max(e.kick||0,s.time+.32);e.knockAt=s.time;
+   log('knockback',{uid:e.uid,by:source?.uid,amount:take,force:Math.round(force)})
+  }
   if(meta.fire&&!meta.ground)W.ignite(c,e.x,e.y,meta.radius||24,meta.origin||'hero');
   if(e.hp<=0&&gear('delay')&&!e.boss&&!e.elite&&(e.stoneUntil>s.time||e.stunUntil>s.time)){
    e.holdUntil=s.time+1;e.stunUntil=e.holdUntil;e.overkill=dmg-take;e.hp=.001;

@@ -1,8 +1,14 @@
-/* AllFX hero module — 清姬 / kiyohime (fire-redraw 2026-12-18)
- * 母题：蛇行追火 + 道成寺钟。所有形状落在真实 fx 线/扇/环半径与 angle/arc 内。
- * 2px 像素网格：蛇身由分层 2px 阶梯曲线构成，头部重、尾部细并断开成鳞片/碎火；
- * 不再使用实心扇形/宽平条带/同尺寸圆环阵列。
- * 纯渲染：只读 fx，确定性 hash(actionId, i)；无 Math.random / Date / performance.now；save/restore 成对。
+/* AllFX hero module — 清姬 / kiyohime (V4 FGO NP five-beat rebuild 2026-12-18)
+ * 母题：蛇行追火 + 道成寺钟 + 火焰龙首（FGO 宝具「转身火生三昧 / Tenshin Kasho Zanmai」）。
+ * 宝具五段式（纯渲染；主 fx = fire line width>=190, 0.25s；后续 m.breath 的 251 火扇约 1.25s 延续）：
+ *   起手 fire.lineNp u 0-0.16 → 原点火之印/道成寺钟虚影/收束火舌；
+ *   释放 u 0.06-0.36 → 屏幕中心受限白/金闪 + 原点白热爆点 + 冲击环；
+ *   主体 u 0.14-0.78 → 粗蛇脊 + 4 条编织火 lane + 背鳍/金鳞/腹线 + 火焰龙首（角/颌/獠牙/须/舌火）+ 悬链铜钟；
+ *   环境 u 0.55-0.95 → 沿线焦痕/余烬（世界向上）；
+ *   余韵 u 0.72-1 → 蛇身碎成烟/余烬；随后 251 火扇 NP 档由龙头/龙尾火带/巨钟/铭牌承接并淡出。
+ * NP 时间锚：队员 m.npAt（heroes.js release 写入）；火扇 elapsed = fx.start + u*dur - m.npAt。
+ * 铭牌与全队同一套：1024 空间顶部居中固定 y，Georgia 英文名 + 微软雅黑副标（与 artoria/alter 同版 drawNpPlate）。
+ * 纯渲染：只读 fx；确定性 hash(actionId,i)；无 Math.random/Date/performance.now；save/restore 成对。
  * 路由：flame.ray / flame.ring / flame.fan / fire.lineNp / fire.fanBreath / fire.ring / bell.area
  */
 (function (root) {
@@ -436,6 +442,470 @@
   function fireRay(ctx, fx, u, low, state, env) { rayCore(ctx, fx, u, low, env, false); }
   function firePath(ctx, fx, u, low, state, env) { rayCore(ctx, fx, u, low, env, true); }
 
+  /* ================================================================
+   * NP KIT — 转身火生三昧 / Tenshin Kasho Zanmai (five-beat, pure render)
+   *   起手    fire.lineNp u 0.00-0.16: 火之印 + 道成寺钟虚影 + 收束火舌（原点）
+   *   释放    fire.lineNp u 0.06-0.36: 屏幕中心受限白/金闪 + 原点白热爆点/冲击环
+   *   主体    fire.lineNp u 0.14-0.78: 粗蛇脊（最粗主 lane）+ 4 条编织火 lane + 背鳍/金鳞/腹线
+   *           + 火焰龙首（角/上下颌/獠牙/须/舌火）+ 悬链道成寺钟；
+   *           随后 m.breath 的 6 次 251 火扇（每 0.24s 一次，合计约 1.48s）由 fireFan NP 档承接：
+   *           主 lane 换火焰龙首 + 龙尾火带 + 巨钟 + 铭牌，持续铺满余韵窗口
+   *   环境    fire.lineNp u 0.55-0.95: 沿线焦痕/余烬（世界向上，不写 state）；火扇沿途余烬
+   *   余韵    fire.lineNp u 0.72-1.00: 蛇身碎成烟/余烬；火扇 NP 档在 elapsed 0.94-1.30s 淡出铭牌，
+   *           之后交给 AllFXAfterglow
+   *   NP 时间锚 = 队员 m.npAt（heroes.js: release 时写入的唯一绝对时刻）；火扇按 fx.start - npAt 取 elapsed。
+   *   铭牌与全队同一套：1024 空间顶部居中固定 y，Georgia 英文名 + 微软雅黑副标。
+   * ================================================================ */
+  var NP_SPEC = {
+    en: 'TENSHIN KASHO ZANMAI', sub: '转身火生三昧  ·  KIYOHIME',
+    gold: '#ffb347', pale: '#fff2c8', name: 'kiyohime', np: 'Tenshin Kasho Zanmai'
+  };
+  var DRAGON_FIRE = { deep: COL.deep, body: COL.body, tone: COL.tone, rim: COL.rim, core: COL.core, eye: COL.pale };
+
+  /* Small pixel disc with 2px rows, used only for the NP white-hot cores. */
+  function pixelDisc(ctx, cx, cy, r, color, alpha, seed) {
+    if (alpha <= 0.004 || r < 2) return;
+    for (var yy = -r + 1; yy <= r - 1; yy += 2) {
+      var half = Math.sqrt(Math.max(0, r * r - yy * yy));
+      var x0 = snap(cx - half), x1 = snap(cx + half);
+      for (var xx = x0; xx < x1; xx += 2) {
+        if (seed != null && Math.abs(xx - cx) > half * 0.72 && hs(seed, Math.round(xx + yy * 31)) < 0.18) continue;
+        ctx.fillStyle = color; setA(ctx, alpha);
+        ctx.fillRect(xx, snap(cy + yy), 2, 2);
+      }
+    }
+  }
+
+  function fillDiamond(ctx, x, y, rx, ry, color, alpha) {
+    if (alpha <= 0.004 || rx <= 0.2) return;
+    ctx.beginPath();
+    ctx.moveTo(snap(x), snap(y - ry));
+    ctx.lineTo(snap(x + rx), snap(y));
+    ctx.lineTo(snap(x), snap(y + ry));
+    ctx.lineTo(snap(x - rx), snap(y));
+    ctx.closePath();
+    ctx.fillStyle = color; ctx.globalAlpha = clamp(alpha, 0, 1); ctx.fill();
+  }
+  function plateText(ctx, text, cx, y, spacing) {
+    var chars = String(text).split(''), i, ws = [], total = 0, w;
+    for (i = 0; i < chars.length; i++) {
+      w = (ctx.measureText ? ctx.measureText(chars[i]).width : 10);
+      ws.push(w); total += w + (i ? spacing : 0);
+    }
+    var x = cx - total / 2;
+    ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+    for (i = 0; i < chars.length; i++) { ctx.fillText(chars[i], x, y); x += ws[i] + spacing; }
+  }
+  function drawNpPlate(ctx, spec, alpha, low) {
+    if (!ctx || alpha <= 0.004 || typeof ctx.fillText !== 'function') return;
+    var cw = (ctx.canvas && +ctx.canvas.width) || 1024, ch = (ctx.canvas && +ctx.canvas.height) || 576;
+    var w = Math.min(456, cw - 72), h = 64, x = Math.round((cw - w) / 2), y = Math.round(ch * 0.085);
+    var cx = x + w / 2, cy = y + h / 2;
+    ctx.save();
+    if (ctx.setTransform) ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalCompositeOperation = 'source-over';
+    if (ctx.setLineDash) ctx.setLineDash([]);
+    ctx.globalAlpha = clamp(alpha, 0, 1);
+    ctx.fillStyle = 'rgba(10, 9, 10, 0.84)';
+    ctx.beginPath();
+    ctx.moveTo(x + 16, y); ctx.lineTo(x + w - 16, y); ctx.lineTo(x + w, y + 16);
+    ctx.lineTo(x + w, y + h - 16); ctx.lineTo(x + w - 16, y + h); ctx.lineTo(x + 16, y + h);
+    ctx.lineTo(x, y + h - 16); ctx.lineTo(x, y + 16); ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = spec.gold; ctx.lineWidth = 2; ctx.beginPath();
+    ctx.moveTo(x + 18, y + 2); ctx.lineTo(x + w - 18, y + 2);
+    ctx.moveTo(x + 18, y + h - 2); ctx.lineTo(x + w - 18, y + h - 2);
+    ctx.moveTo(x + 4, y + 18); ctx.lineTo(x + 4, y + h - 18);
+    ctx.moveTo(x + w - 4, y + 18); ctx.lineTo(x + w - 4, y + h - 18);
+    ctx.stroke();
+    ctx.globalAlpha = 0.72 * alpha; ctx.strokeStyle = spec.pale; ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(x + 26, y + 8); ctx.lineTo(x + w - 26, y + 8);
+    ctx.moveTo(x + 26, y + h - 8); ctx.lineTo(x + w - 26, y + h - 8);
+    ctx.stroke();
+    ctx.globalAlpha = alpha;
+    fillDiamond(ctx, x + 32, cy, 11, 11, spec.gold, 0.95);
+    fillDiamond(ctx, x + 32, cy, 5.5, 12, spec.pale, 0.95);
+    fillDiamond(ctx, x + 32, cy, 2.5, 5, '#ffffff', 1);
+    fillDiamond(ctx, x + w - 32, cy, 7, 7, spec.gold, 0.82);
+    fillDiamond(ctx, x + w - 32, cy, 2.5, 2.5, '#ffffff', 0.95);
+    ctx.fillStyle = spec.pale; ctx.globalAlpha = alpha;
+    ctx.font = '700 ' + (String(spec.en).length > 13 ? 20 : 24) + 'px Georgia, "Times New Roman", serif';
+    plateText(ctx, spec.en, cx, y + 25, 3.0);
+    ctx.fillStyle = spec.gold;
+    ctx.font = '600 12px "Microsoft YaHei", "Yu Gothic", "Noto Sans SC", sans-serif';
+    plateText(ctx, spec.sub, cx, y + 46, 1.1);
+    fillDiamond(ctx, cx, y + 2, 4, 4, spec.gold, 0.96);
+    fillDiamond(ctx, cx, y + h - 2, 3, 3, spec.gold, 0.90);
+    ctx.restore();
+  }
+
+  /* Bounded screen-centre release flash (canvas space). Low tier keeps ~half. */
+  function centerFlash(ctx, alpha, k, low, spec) {
+    if (alpha <= 0.004) return;
+    var cw = (ctx.canvas && +ctx.canvas.width) || 1024, ch = (ctx.canvas && +ctx.canvas.height) || 576;
+    var cx = cw * 0.5, cy = ch * 0.5;
+    ctx.save();
+    if (ctx.setTransform) ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalCompositeOperation = 'lighter';
+    /* horizontal lens band (bounded, <= 86% width) */
+    var sw = Math.min(cw * 0.86, cw * (0.46 + 0.36 * k)), sh = Math.max(4, Math.round((low ? 6 : 10) * (1 - 0.35 * k) / 2) * 2);
+    ctx.fillStyle = spec.gold || '#fff';
+    ctx.globalAlpha = clamp(alpha * (low ? 0.22 : 0.50), 0, 1);
+    ctx.fillRect(snap(cx - sw * 0.5), snap(cy - sh * 0.5), Math.round(sw / 2) * 2, sh);
+    /* vertical counter-band (short, <= 34% height) */
+    var vh = Math.min(ch * 0.34, ch * (0.16 + 0.14 * k)), vw = Math.max(4, Math.round((low ? 6 : 8) / 2) * 2);
+    ctx.fillStyle = spec.pale || '#fff';
+    ctx.globalAlpha = clamp(alpha * (low ? 0.18 : 0.40), 0, 1);
+    ctx.fillRect(snap(cx - vw * 0.5), snap(cy - vh * 0.5), vw, Math.round(vh / 2) * 2);
+    /* bright core: nested pixel cells, not a full-screen wash */
+    var W = Math.min(cw * (0.20 + 0.16 * k), cw * 0.40), H = Math.min(ch * (0.10 + 0.10 * k), ch * 0.22);
+    ctx.fillStyle = '#ffffff';
+    ctx.globalAlpha = clamp(alpha * (low ? 0.26 : 0.56), 0, 1);
+    ctx.fillRect(snap(cx - W * 0.5), snap(cy - H * 0.5), Math.round(W / 2) * 2, Math.round(H / 2) * 2);
+    ctx.fillStyle = '#ffffff';
+    ctx.globalAlpha = clamp(alpha * (low ? 0.18 : 0.36), 0, 1);
+    var W2 = W * 0.52, H2 = H * 0.56;
+    ctx.fillRect(snap(cx - W2 * 0.5), snap(cy - H2 * 0.5), Math.round(W2 / 2) * 2, Math.round(H2 / 2) * 2);
+    ctx.restore();
+  }
+
+  /* NP time anchor: m.npAt is written only by heroes.js release(); fans follow the cast within 1.6s. */
+  function npAnchor(state, fx) {
+    if (!state || !state.party || !fx || !isFinite(+fx.start)) return -1;
+    for (var i = 0; i < state.party.length; i++) {
+      var m = state.party[i];
+      if (!m || m.defId !== 'kiyohime') continue;
+      var t0 = +m.npAt;
+      if (!isFinite(t0)) continue;
+      var gap = (+fx.start) - t0;
+      if (gap >= -0.06 && gap <= 1.60) return t0;
+    }
+    return -1;
+  }
+
+  /* Fire dragon head, local +x = forward. s is the head scale (~0.85s long). */
+  function dragonHead(ctx, x, y, ang, s, alpha, low, seed, pal, open) {
+    if (alpha <= 0.004 || s < 8) return;
+    var P = pal || DRAGON_FIRE;
+    open = clamp(open == null ? 0.5 : open, 0, 1);
+    ctx.save();
+    try {
+      ctx.translate(x, y);
+      ctx.rotate(ang);
+      function C(px, py, w, h, col, a) { pxCell(ctx, px * s, py * s, Math.max(2, w * s), Math.max(2, h * s), col, alpha * a); }
+      /* horns sweeping back */
+      pxLine(ctx, 0.06 * s, -0.20 * s, -0.42 * s, -0.58 * s, P.deep, alpha * 0.96, Math.max(2, s * 0.07));
+      pxLine(ctx, 0.06 * s, -0.20 * s, -0.42 * s, -0.58 * s, P.rim, alpha * 0.86, 2);
+      pxLine(ctx, -0.04 * s, -0.16 * s, -0.40 * s, -0.34 * s, P.deep, alpha * 0.95, Math.max(2, s * 0.055));
+      pxLine(ctx, -0.04 * s, -0.16 * s, -0.40 * s, -0.34 * s, P.tone, alpha * 0.86, 2);
+      /* flame mane on the back of the skull */
+      lobeDraw(ctx, -0.20 * s, -0.10 * s, -0.85, s * 0.55, s * 0.22, -0.30, alpha * 0.90, low, seed + 31, false, null);
+      lobeDraw(ctx, -0.28 * s, 0.02 * s, -2.55, s * 0.44, s * 0.20, 0.30, alpha * 0.86, low, seed + 37, false, null);
+      /* neck */
+      pxLine(ctx, -0.44 * s, 0.06 * s, -0.04 * s, 0.02 * s, P.deep, alpha * 0.95, Math.max(4, s * 0.22));
+      pxLine(ctx, -0.42 * s, 0.04 * s, -0.04 * s, 0.0 * s, P.body, alpha * 0.92, Math.max(2, s * 0.13));
+      /* skull */
+      C(-0.02, -0.06, 0.46, 0.28, P.deep, 0.97);
+      C(-0.02, -0.07, 0.40, 0.20, P.body, 0.95);
+      C(-0.06, -0.12, 0.36, 0.08, P.tone, 0.95);
+      C(-0.02, -0.155, 0.30, 0.035, P.rim, 0.92);
+      C(-0.10, 0.005, 0.26, 0.028, P.tone, 0.62);
+      /* upper snout */
+      C(0.32, -0.03, 0.30, 0.14, P.deep, 0.97);
+      C(0.32, -0.04, 0.26, 0.09, P.body, 0.95);
+      C(0.48, -0.035, 0.12, 0.05, P.tone, 0.95);
+      C(0.56, -0.035, 0.04, 0.03, P.rim, 0.90);
+      /* eye socket + hot eye + brow slash */
+      C(0.24, -0.10, 0.09, 0.07, P.deep, 0.98);
+      C(0.24, -0.10, 0.055, 0.04, P.eye || '#fff4d0', 0.98);
+      C(0.255, -0.098, 0.022, 0.022, P.core, 1);
+      pxLine(ctx, 0.30 * s, -0.16 * s, 0.14 * s, -0.13 * s, P.rim, alpha * 0.90, 2);
+      /* upper fangs */
+      C(0.40, 0.05, 0.035, 0.085, P.core, 0.96);
+      C(0.48, 0.05, 0.03, 0.07, P.core, 0.94);
+      C(0.55, 0.045, 0.026, 0.055, P.core, 0.92);
+      /* lower jaw (opens around hinge x=0.05,y=0.07) */
+      ctx.save();
+      ctx.translate(0.05 * s, 0.07 * s);
+      ctx.rotate(0.10 + 0.22 * open);
+      ctx.translate(-0.05 * s, -0.07 * s);
+      pxLine(ctx, 0.02 * s, 0.16 * s, 0.52 * s, 0.13 * s, P.deep, alpha * 0.96, Math.max(4, s * 0.13));
+      pxLine(ctx, 0.04 * s, 0.155 * s, 0.50 * s, 0.13 * s, P.body, alpha * 0.94, Math.max(2, s * 0.075));
+      pxLine(ctx, 0.10 * s, 0.20 * s, 0.36 * s, 0.185 * s, P.tone, alpha * 0.90, 2);
+      C(0.36, 0.105, 0.035, 0.08, P.core, 0.95);
+      C(0.46, 0.10, 0.03, 0.07, P.core, 0.93);
+      if (!low) lobeDraw(ctx, 0.28 * s, 0.10 * s, 0.10, 0.30 * s, 0.11 * s, 0.25, alpha * 0.85, low, seed + 51, true, null);
+      ctx.restore();
+      /* whiskers */
+      if (!low) {
+        strokeFn(ctx, function (q) { return (0.56 + 0.34 * q) * s + Math.sin(q * PI * 1.2) * 0.06 * s; },
+          function (q) { return (-0.02 - 0.36 * Math.sin(q * PI * 0.9)) * s; }, 0, 1, function () { return 2; }, P.rim, alpha * 0.86, null);
+        strokeFn(ctx, function (q) { return (0.52 + 0.36 * q) * s; },
+          function (q) { return (0.05 + 0.34 * Math.sin(q * PI * 0.9)) * s; }, 0, 1, function () { return 2; }, P.tone, alpha * 0.80, null);
+      }
+      /* cheek fin spikes */
+      if (!low) {
+        pxLine(ctx, 0.02 * s, 0.09 * s, -0.20 * s, 0.30 * s, P.deep, alpha * 0.95, Math.max(2, s * 0.06));
+        pxLine(ctx, 0.02 * s, 0.09 * s, -0.20 * s, 0.30 * s, P.tone, alpha * 0.86, 2);
+        pxLine(ctx, -0.10 * s, 0.02 * s, -0.32 * s, 0.14 * s, P.deep, alpha * 0.92, Math.max(2, s * 0.05));
+      }
+    } finally {
+      ctx.restore();
+    }
+  }
+
+  /* NP fan spine: one serpent-of-flame ribbon curling inside the cone's throat (no ring wall). */
+  function npFanSpine(ctx, ang, half, R, phase, life, low, seed) {
+    var a0 = ang - half * 0.82, a1 = ang + half * 0.82;
+    var xF = function (q) { var a = lerp(a0, a1, q); var rr = R * (0.26 + 0.15 * Math.sin(q * PI * 1.85 + 0.5) + 0.05 * Math.sin(q * PI * 3.1 + phase * 0.3)); return Math.cos(a) * rr; };
+    var yF = function (q) { var a = lerp(a0, a1, q); var rr = R * (0.26 + 0.15 * Math.sin(q * PI * 1.85 + 0.5) + 0.05 * Math.sin(q * PI * 3.1 + phase * 0.3)); return Math.sin(a) * rr; };
+    var brk = brokenFn(seed + 41, 2, 0.06);
+    strokeLayers(ctx, xF, yF, 0, 1, function (q) { return 2 + (low ? 7 : 13) * Math.pow(smooth(0.05, 0.90, q), 1.2); },
+      low ? FIRE_LOW : FIRE_LAYERS, life * 0.90, function (t, q) { return q < 0.52 && brk(t, q); });
+    var hx = xF(1), hy = yF(1);
+    flameCrest(ctx, hx, hy, ang + half * 0.55, clamp(R * 0.085, 16, 30), life * 0.92, low, (seed + 47) & 0x7fffffff, true);
+  }
+
+  /* ================================================================
+   * NP fire line (fire.lineNp, w>=190, 0.25s): five beats mapped on u.
+   * ================================================================ */
+  function fireNpLine(ctx, fx, u, low, state, env) {
+    u = clamp(+u, 0, 1);
+    var x = +fx.x, y = +fx.y, x2 = +fx.x2, y2 = +fx.y2;
+    if (!isFinite(x + y)) return;
+    if (!isFinite(x2 + y2)) {
+      var an0 = isFinite(+fx.angle) ? +fx.angle : 0, ln0 = isFinite(+fx.distance) ? +fx.distance : 360;
+      x2 = x + Math.cos(an0) * ln0; y2 = y + Math.sin(an0) * ln0;
+    }
+    var dx = x2 - x, dy = y2 - y, len = Math.sqrt(dx * dx + dy * dy);
+    if (len < 10) return;
+    var ang = Math.atan2(dy, dx), w = +fx.width; if (!(w > 0)) w = 194;
+    var dur = lifeOf(fx), id = actionOf(fx), s = sweepSign(fx);
+    var endFade = endFadeOf(u);
+    if (endFade <= 0.002) return;
+    var life = (1 - 0.72 * smooth(0.72, 1, u)) * endFade;
+    if (life <= 0.004) return;
+    var elapsed = u * dur;
+
+    var spread = clamp(w * 0.34, 30, 68);
+    var amp = clamp(w * 0.075, 7, 16);
+    var head0 = 0.10, headF = head0 + (1 - head0) * easeOut(clamp((u - 0.08) / 0.30, 0, 1));
+    if (headF > 1) headF = 1;
+    var tailF = 0.04 + 0.30 * smooth(0.20, 0.95, u);
+    if (tailF > headF - 0.08) tailF = Math.max(0, headF - 0.08);
+    var phase = TAU * 2.4 * dur * u * (0.92 + 0.16 * hs(id, 1)) + hs(id, 2) * TAU;
+
+    /* bounded screen-centre release flash (peak ~u 0.12) */
+    var fl = (1 - smooth(0.05, 0.42, u)) * smooth(0.0, 0.06, u + 0.02);
+    if (fl > 0.004) centerFlash(ctx, fl, easeOut(clamp((u - 0.04) / 0.3, 0, 1)), low, NP_SPEC);
+
+    var headS = clamp(w * 0.56, 84, 114);
+    var headX0 = len * headF;
+    var headX = Math.min(Math.max(tailF * len + 20, headX0), len - headS * 0.62 - 2);
+    var thickMain = clamp(w * 0.26, 28, 56);
+    var primHeadY = 0, primEndX = tailF * len;
+
+    ctx.save();
+    try {
+      ctx.translate(snap(x), snap(y));
+      ctx.save();
+      ctx.rotate(ang);
+
+      /* tail fragments pulled back from the visible span */
+      var frN = low ? 1 : (len > 260 ? 5 : 3);
+      for (var fi = 0; fi < frN; fi++) {
+        var fq = (fi + 0.5) / frN;
+        var fx0 = Math.max(0, tailF * len - (6 + 20 * fq) * (0.7 + 0.3 * easeOut(u)));
+        var fy0 = (hs(id, 180 + fi) - 0.5) * spread * 0.75 + Math.sin(fq * PI) * (fi % 2 ? 4 : -4);
+        var fl2 = 8 + 12 * hs(id, 190 + fi);
+        pxLine(ctx, fx0, fy0, Math.min(tailF * len, fx0 + fl2), fy0 + (hs(id, 195 + fi) - 0.5) * 5, fi % 2 ? COL.rim : COL.tone, life * 0.82, 2);
+        if (fi % 2 === 0) pxCell(ctx, fx0 - 2, fy0 - 2, 2, 2, COL.core, life * 0.90);
+      }
+
+      /* ---- 起手: ignition seal at the origin (fire ring, bell shadow, inward flames) ---- */
+      var ign = 1 - smooth(0.04, 0.30, u);
+      if (ign > 0.004 && elapsed < 0.14) {
+        var ignA = life * ign, isx = 6, isy = 0;
+        ellipseArc(ctx, isx, isy, 44, 30, 0.15 + u * 2.4, 0.15 + u * 2.4 + 1.6, COL.deep, 0.90 * ignA, 6);
+        ellipseArc(ctx, isx, isy, 42, 28, 0.30 + u * 2.4, 0.30 + u * 2.4 + 0.9, COL.tone, 0.90 * ignA, 2);
+        ellipseArc(ctx, isx, isy, 30, 20, 3.30 - u * 3.2, 3.30 - u * 3.2 + 1.2, COL.rim, 0.86 * ignA, 2);
+        for (var is = 0; is < (low ? 2 : 5); is++) {
+          var ia = -PI * 0.5 + (is - ((low ? 2 : 5) - 1) / 2) * 0.42, ir0 = 62 + 8 * hs(id, 900 + is);
+          pxLine(ctx, isx + Math.cos(ia) * ir0, isy + Math.sin(ia) * ir0 * 0.62, isx + Math.cos(ia) * 16, isy + Math.sin(ia) * 16 * 0.62,
+            is % 2 ? COL.deep : COL.tone, 0.85 * ignA, 2);
+        }
+        bellGlyph(ctx, isx + 2, isy - 40 * 0.46, 0.46, ignA * 0.90, low, !low);
+        flameCrest(ctx, isx + 2, isy - 2, -PI * 0.5, 40 + 26 * smooth(0, 0.12, u), ignA, low, (id ^ 0x7131) & 0x7fffffff, true);
+      }
+
+      /* ---- release origin burst: white-hot core + shock ring ---- */
+      var burst = 1 - smooth(0.10, 0.50, u);
+      if (burst > 0.004) {
+        var brR = 26 + 54 * easeOut(clamp(u / 0.30, 0, 1));
+        ellipseArc(ctx, 8, 0, brR, brR * 0.66, 0.22 + u * 0.5, 0.22 + u * 0.5 + 1.35, COL.deep, 0.90 * burst * life, 6);
+        ellipseArc(ctx, 8, 0, brR * 0.96, brR * 0.64, 0.12 + u * 0.6, 0.12 + u * 0.6 + 0.9, COL.rim, 0.90 * burst * life, 2);
+        pixelDisc(ctx, 8, 0, clamp(10 + 22 * burst, 4, 30), COL.pale, burst * life * 0.92, id + 21);
+        pixelDisc(ctx, 8, 0, clamp(5 + 12 * burst, 3, 17), COL.core, burst * life * 0.97, id + 22);
+        star4(ctx, 8, 0, clamp(10 + 22 * burst, 6, 30), burst * life * 0.96);
+      }
+
+      /* ---- main serpent body: thick spine + braided lanes ---- */
+      var lanes;
+      if (low) {
+        lanes = [
+          { off: 0.0, end: 1.00, thick: 1.0, ph: 0.5 },
+          { off: -spread * 0.46, end: 0.80, thick: 0.42, ph: 2.3 }
+        ];
+      } else {
+        lanes = [
+          { off: -spread * 0.64, end: 0.80, thick: 0.30, ph: 0.4 },
+          { off: -spread * 0.26, end: 0.93, thick: 0.55, ph: 1.5 },
+          { off: 0.0, end: 1.00, thick: 1.00, ph: 2.6 },
+          { off: spread * 0.34, end: 0.88, thick: 0.48, ph: 3.8 },
+          { off: spread * 0.74, end: 0.70, thick: 0.28, ph: 5.0 }
+        ];
+      }
+      var mainLi = low ? 0 : 2;
+      for (var li = 0; li < lanes.length; li++) {
+        var ln = lanes[li], primary = li === mainLi;
+        var xEnd = len * Math.min(headF, primary ? 1.0 : ln.end + 0.10 * smooth(0.2, 0.9, u));
+        if (primary) xEnd = Math.min(xEnd, headX);
+        var xStart = tailF * len + (primary ? 0 : (1 - ln.end) * len * 0.22);
+        if (xEnd <= xStart + 8) continue;
+        var thickL = primary ? thickMain : Math.max(8, thickMain * ln.thick);
+        var ampL = primary ? amp : amp * (0.85 + 0.4 * (li % 2));
+        var offL = primary ? 0 : ln.off;
+        var phL = ln.ph + hs(id, 30 + li) * 0.7;
+        var yAt = (function (offC, ampC, phC, prim) {
+          return function (t) {
+            var base = offC * (1 - (prim ? 0.30 : 0.45) * smooth(0.70, 1, t));
+            return base + ampC * Math.sin(t * PI * (prim ? 1.85 : 2.25) + phC - phase * 0.36) *
+              (0.42 + 0.58 * Math.sin(t * PI * 0.86 + 0.10));
+          };
+        })(offL, ampL, phL, primary);
+        var xS = xStart, xE = xEnd;
+        var xAt = function (t) { return xS + (xE - xS) * t; };
+        var thickC = thickL, phC = phL;
+        var wFn = function (t) { return 2 + (thickC - 2) * Math.pow(smooth(0.02, 0.90, t), 1.10) * (0.90 + 0.10 * Math.sin(t * 8 + phC)) * (1 - (primary ? 0.50 : 0.68) * smooth(0.82, 1.0, t)); };
+        var bfn = brokenFn(id + li * 19, primary ? (low ? 1 : 2) : 2, primary ? 0.035 : 0.060);
+        strokeLayers(ctx, xAt, yAt, 0, 1, wFn, low ? FIRE_LOW : FIRE_LAYERS, life * (primary ? 1 : 0.90),
+          function (t, q) { return q < 0.56 && bfn(t, q); });
+        if (!primary || !low) {
+          strokeFn(ctx, xAt, yAt, 0, 0.22, function () { return 2; }, li % 2 ? COL.rim : COL.tone, life * 0.78,
+            function (t, q) { return (q > 0.30 && q < 0.46) || (q > 0.68 && q < 0.82); });
+        }
+        if (primary) {
+          primHeadY = yAt(1); primEndX = xEnd;
+          var fn2 = low ? 2 : 6;
+          for (var fi2 = 2; fi2 < fn2 + 2; fi2++) {
+            var fq2 = 0.18 + 0.66 * ((fi2 - 2) / Math.max(1, fn2 - 1));
+            var fxp = xAt(fq2), fyp = yAt(fq2), fsz = clamp(thickC * (0.42 + 0.14 * hs(id, 210 + fi2)), 10, 30);
+            lobeDraw(ctx, fxp - 4, fyp - thickC * 0.30, -PI * 0.62 + 0.28 * (hs(id, 214 + fi2) - 0.5), fsz, fsz * 0.42, -0.24, life * 0.92, low, id + 220 + fi2, false, null);
+            if (!low) {
+              scaleFleck(ctx, fxp, fyp + thickC * 0.34, fi2 % 2 ? COL.gold : COL.rim, life * 0.86, fi2 % 2 === 0);
+              if (fi2 % 2 === 0) scaleFleck(ctx, fxp, fyp - thickC * 0.40, COL.rim, life * 0.80, true);
+            }
+          }
+          if (!low) {
+            for (var bq = 0; bq < 4; bq++) {
+              var qt0 = 0.52 + bq * 0.105;
+              strokeFn(ctx, xAt, (function (yFn2) { return function (t) { return yFn2(t) + thickC * 0.32; }; })(yAt), qt0, qt0 + 0.055,
+                function () { return 2; }, bq % 2 ? COL.gold : COL.rim, life * 0.82, null);
+            }
+          }
+          /* flame tip at the advancing end of the spine (the origin dragon head is the cast anchor) */
+          var farCs = clamp(headS * 0.48, 30, 52);
+          if (xEnd > xStart + farCs) {
+            flameCrest(ctx, Math.min(len - farCs - 2, xEnd - farCs * 0.30), yAt(1), 0, farCs, life * 0.90, low, (id ^ 0x6b41) & 0x7fffffff, true);
+          }
+        } else {
+          var bx = Math.min(xEnd, len - 26), by = yAt(1);
+          var cs = clamp(thickC * 2.1, 14, 40);
+          bx = Math.min(bx, len - cs - 2);
+          if (bx > xStart + cs * 0.5) flameCrest(ctx, bx, by, 0, cs, life * 0.90, low, (id ^ (0x51ed + li * 73)) & 0x7fffffff, true);
+        }
+      }
+
+      /* ---- dragon head: near the cast origin on the long NP line (the far end is usually off-screen),
+       *      otherwise at the front; bell hangs on a chain above its shoulder ---- */
+      if (elapsed > 0.015) {
+        var hAlpha = life * smooth(0.0, 0.10, u) * (1 - 0.35 * smooth(0.78, 1, u));
+        var open = 0.55 + 0.35 * Math.sin(clamp((u - 0.10) / 0.45, 0, 1) * PI);
+        var farHead = len <= 520;
+        var hxP = farHead ? Math.min(len - headS * 0.62, Math.max(primEndX, tailF * len + 10)) : 0;
+        var hdx = farHead ? hxP + headS * 0.10 : headS * 0.40;
+        var hdy = farHead ? primHeadY : 4;
+        dragonHead(ctx, hdx, hdy, farHead ? (-0.06 + 0.05 * Math.sin(phase)) : (0.03 * Math.sin(phase)), headS, hAlpha, low,
+          (id ^ 0x5a31) & 0x7fffffff, DRAGON_FIRE, open);
+        var bs = low ? 0.60 : clamp(w / 270, 0.68, 0.86);
+        var bxp = farHead ? clamp(hxP - headS * 0.38, 26, Math.max(26, len - 16)) : clamp(headS * 0.24, 26, Math.max(26, len - 16));
+        var byp = (farHead ? primHeadY : 0) - 56 * bs;
+        pxLine(ctx, bxp, byp + 8 * bs + 22, bxp + 3, byp - 20 * bs, COL.gold, hAlpha * 0.86, 2);
+        bellGlyph(ctx, bxp, byp, bs, hAlpha * 0.96, low, !low);
+        if (!low) star4(ctx, Math.min(len - 4, farHead ? hxP + headS * 0.52 : headS * 0.92), (farHead ? primHeadY : 0) - 12, clamp(headS * 0.10, 6, 11), life * 0.92);
+      }
+
+      /* wind slashes near the head */
+      var sl = low ? 1 : 5;
+      for (var qi = 0; qi < sl; qi++) {
+        var side = qi % 2 ? 1 : -1;
+        var yy = side * spread * (0.50 + 0.35 * hs(id, 210 + qi));
+        var x1 = Math.min(Math.max(tailF * len + 8, headX - 8), len - 8);
+        var L = 28 * (0.75 + 0.5 * hs(id, 220 + qi)) * (1 - 0.35 * u);
+        var x0 = Math.max(tailF * len, x1 - L);
+        if (x1 > x0 + 4) {
+          pxLine(ctx, x0, yy, x1, yy + side * 2, COL.deep, life * 0.80, 4);
+          pxLine(ctx, x0 + 2, yy, x1, yy + side * 2, qi % 2 ? COL.rim : COL.tone, life * 0.86, 2);
+        }
+      }
+
+      ctx.restore(); /* rotate back: world-up effects below */
+
+      /* ---- 环境: scorched ticks along the line + rising embers (no floor fire redraw) ---- */
+      var scN = low ? 3 : 9;
+      var scA = life * smooth(0.35, 0.62, u) * (1 - 0.40 * smooth(0.85, 1, u));
+      if (scA > 0.004) {
+        for (var sc = 0; sc < scN; sc++) {
+          var stF = 0.16 + 0.80 * ((sc + 0.5) / scN) * Math.max(0.25, headF);
+          var wx = dx * stF, wy = dy * stF;
+          var wl = 10 + 14 * hs(id, 960 + sc);
+          pxLine(ctx, wx - wl * 0.5, wy, wx + wl * 0.5, wy + (hs(id, 965 + sc) - 0.5) * 4, COL.deep, 0.80 * scA, 4);
+          pxLine(ctx, wx - wl * 0.3, wy, wx + wl * 0.30, wy, COL.claret, 0.82 * scA, 2);
+          if (!low) pxCell(ctx, wx + wl * 0.2, wy - 3, 2, 2, sc % 2 ? COL.gold : COL.rim, 0.90 * scA);
+        }
+      }
+      var em = low ? 2 : 18;
+      for (var ei = 0; ei < em; ei++) {
+        var et = tailF + (Math.max(tailF + 0.05, headF) - tailF) * (0.22 + 0.78 * hs(id, 240 + ei));
+        var lx = dx * et, ly = dy * et;
+        var ph = frac(u * dur * 0.95 + hs(id, 260 + ei));
+        var ex = lx + (hs(id, 250 + ei) - 0.5) * spread * 1.4 + Math.sin(ph * TAU + ei) * 4;
+        var ey = ly + (hs(id, 255 + ei) - 0.5) * spread * 0.8 - (12 + 16 * hs(id, 270 + ei)) * ph;
+        var ecol = ei % 4 === 0 ? COL.core : (ei % 4 === 1 ? COL.rim : (ei % 4 === 2 ? COL.tone : COL.gold));
+        pxCell(ctx, ex, ey, low ? 2 : (ei % 5 === 0 ? 4 : 2), low ? 2 : (ei % 5 === 0 ? 4 : 2), ecol, life * (1 - ph * 0.55) * 0.86);
+      }
+
+      /* ---- 余韵: body dissolves to smoke curls rising from the head side ---- */
+      var smk = smooth(0.70, 1.0, u);
+      if (smk > 0.01) {
+        for (var sm = 0; sm < (low ? 1 : 4); sm++) {
+          var sa0 = hs(id, 280 + sm) - 0.5;
+          var sx0 = dx * Math.min(1, headF) + sa0 * 40, sy0 = dy * Math.min(1, headF) + (hs(id, 285 + sm) - 0.5) * 30;
+          var upH = 26 + 44 * smk + 18 * hs(id, 288 + sm);
+          strokeFn(ctx, (function (xc, idx) { return function (q) { return xc + Math.sin(q * PI * 1.5 + idx + u * 6) * 7; }; })(sx0, sm),
+            (function (yc, hh2) { return function (q) { return yc - hh2 * q; }; })(sy0, upH), 0, 1,
+            function (q) { return 2 + 3 * Math.sin(q * PI); }, sm % 2 ? COL.smoke : COL.claret, life * smk * (0.62 - 0.10 * sm), brokenFn(id + 290 + sm, 2, 0.08));
+        }
+      }
+
+      /* nameplate: fade in over elapsed 0.04-0.16s, hold; breath fans continue it after 0.24s */
+      var pa = smooth(0.04, 0.16, elapsed);
+      if (pa > 0.004) drawNpPlate(ctx, NP_SPEC, pa, low);
+    } finally {
+      ctx.restore();
+    }
+  }
+
   /* ---------------------------------------------------------------- 2. flame / fire fan */
   function fireFan(ctx, fx, u, low, state, env) {
     u = clamp(+u, 0, 1);
@@ -448,6 +918,9 @@
     var life = (1 - 0.72 * smooth(0.68, 1, u)) * endFade;
     if (life <= 0.004) return;
     var big = R >= 190;
+    var npTier = R >= 240;
+    var npStart = npTier ? npAnchor(state, fx) : -1;
+    var elapsed = npStart >= 0 ? (fx.start + u * dur - npStart) : -1;
     var half = arc * 0.5;
 
     var headR = R * (0.54 + 0.35 * easeOut(clamp(u / 0.34, 0, 1)));
@@ -507,15 +980,22 @@
               2, 4, si % 2 ? COL.gold : COL.rim, life * 0.76);
           }
         }
-        /* head crest at endR, staying inside 0.96R */
+        /* head crest at endR, staying inside 0.96R; NP breath replaces the lead crest with a fire dragon head */
         var he = thetaFn(1);
         var hbR = Math.min(endR - R * 0.035, R * 0.885);
         var hx = Math.cos(he) * hbR, hy = Math.sin(he) * hbR;
         var cs = R * (big ? 0.158 : 0.165) * ln.sx;
         cs = clamp(cs, 16, 58);
         cs = Math.min(cs, Math.max(10, R * 0.955 - Math.sqrt(hx * hx + hy * hy) - R * 0.02));
-        flameCrest(ctx, hx, hy, he, cs, life * (li === 1 || low ? 1 : 0.92), low, (id ^ (0x2f11 + li * 113)) & 0x7fffffff, true);
-        if (li === 1 || low) star4(ctx, Math.cos(he) * Math.min(R * 0.94, hbR + cs * 0.72), Math.sin(he) * Math.min(R * 0.94, hbR + cs * 0.72), clamp(cs * 0.16, 5, 9), life * 0.94);
+        var isLead = (li === 1 || low);
+        if (npTier && isLead) {
+          var hrLead = Math.max(tailR + 10, hbR - cs * 0.9);
+          dragonHead(ctx, Math.cos(he) * hrLead, Math.sin(he) * hrLead, he, clamp(cs * 1.9, 64, 108), life, low,
+            (id ^ (0x2f11 + li * 113)) & 0x7fffffff, DRAGON_FIRE, 0.55);
+        } else {
+          flameCrest(ctx, hx, hy, he, cs, life * (li === 1 || low ? 1 : 0.92), low, (id ^ (0x2f11 + li * 113)) & 0x7fffffff, true);
+        }
+        if (isLead) star4(ctx, Math.cos(he) * Math.min(R * 0.94, hbR + cs * 0.72), Math.sin(he) * Math.min(R * 0.94, hbR + cs * 0.72), clamp(cs * 0.16, 5, 9), life * 0.94);
         /* lead speck inside radius */
         if (!low) {
           for (var fl = 0; fl < 2; fl++) {
@@ -523,6 +1003,15 @@
             var fr = Math.min(R * 0.955, hbR + cs * (0.72 + 0.18 * fl));
             pxCell(ctx, Math.cos(fa) * fr, Math.sin(fa) * fr, 4, 2, fl ? COL.rim : COL.tone, life * 0.86);
           }
+        }
+      }
+
+      /* NP breath extras: serpent-of-flame spine in the throat + nameplate continuation (after the line's 0.24s window) */
+      if (npTier) {
+        npFanSpine(ctx, ang, half, R, phase, life, low, (id ^ 0x4b17) & 0x7fffffff);
+        if (elapsed >= 0.24) {
+          var pa = smooth(0.04, 0.16, elapsed) * (1 - smooth(0.94, 1.30, elapsed));
+          if (pa > 0.004) drawNpPlate(ctx, NP_SPEC, pa, low);
         }
       }
 
@@ -541,13 +1030,13 @@
       if (big) {
         var ba = ang - half * 0.30;
         var br = R * 0.62;
-        var bs = clamp(R / 420, 0.36, 0.62);
+        var bs = npTier ? 0.86 : clamp(R / 420, 0.36, 0.62);
         pxLine(ctx, Math.cos(ba) * br, Math.sin(ba) * br, Math.cos(ba) * br, Math.sin(ba) * br - 24 * bs, COL.gold, life * 0.78, 2);
         bellGlyph(ctx, Math.cos(ba) * br, Math.sin(ba) * br - 30 * bs, bs, life * 0.92, low, !low);
       }
 
       /* embers rising (world-up, local unrotated) */
-      var em = low ? 2 : (big ? 16 : 9);
+      var em = low ? 2 : (big ? (npTier ? 22 : 16) : 9);
       for (var ei = 0; ei < em; ei++) {
         var ea = ang + (hs(id, 80 + ei) - 0.5) * arc * 0.86;
         var er = R * (0.22 + 0.68 * hs(id, 90 + ei));
@@ -823,7 +1312,7 @@
   reg({
     id: 'kiyohime.fire.lineNp', ownerDef: 'kiyohime', kinds: ['fire'], shapes: ['line'],
     match: { widthMin: 190 }, tier: 'np', priority: 160,
-    replaceStock: true, suppressGlow: false, suppressSwing: false, draw: firePath
+    replaceStock: true, suppressGlow: false, suppressSwing: false, draw: fireNpLine
   });
   reg({
     id: 'kiyohime.fire.fanBreath', ownerDef: 'kiyohime', kinds: ['fire'], shapes: ['fan'],
@@ -842,7 +1331,8 @@
   });
 
   NS.kiyohime = {
-    COL: COL, fireRay: fireRay, firePath: firePath, fireBloom: fireBloom,
-    fireFan: fireFan, bellArea: bellArea, bellGlyph: bellGlyph, flameCrest: flameCrest
+    COL: COL, NP_SPEC: NP_SPEC, DRAGON_FIRE: DRAGON_FIRE, fireRay: fireRay, firePath: firePath, fireNpLine: fireNpLine,
+    fireBloom: fireBloom, fireFan: fireFan, bellArea: bellArea, bellGlyph: bellGlyph, flameCrest: flameCrest,
+    dragonHead: dragonHead, npAnchor: npAnchor, drawNpPlate: drawNpPlate
   };
 })(typeof window !== 'undefined' ? window : globalThis);
