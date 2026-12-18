@@ -484,13 +484,11 @@
         aBase: fr.ang - 1.32, s: 1, arc: 2.64, R: slR, outer: function () { return slR; },
         thick: function (f) { return clamp(H * 0.36, 14, 62) * (0.32 + 0.68 * Math.sin(PI * clamp(f, 0.02, 0.98))); }
       };
-      var slS = arcSplit(0.02, 0.98, [0.30, 0.64], 0.028 + 0.04 * slG), si;
-      for (si = 0; si < slS.length; si++) {
-        polarRibbon(ctx, slEnv, slS[si][0], slS[si][1], function () { return 0.0; }, function () { return 0.94; }, NP_BLACK.ink, 0.90 * (1 - 0.42 * slG) * life);
-        polarRibbon(ctx, slEnv, slS[si][0] + 0.01, slS[si][1] - 0.01, function () { return 0.62; }, function () { return 0.82; }, NP_BLACK.gold, 0.88 * (1 - 0.42 * slG) * life);
-        polarRibbon(ctx, slEnv, slS[si][0] + 0.02, slS[si][1] - 0.02, function () { return 0.72; }, function () { return 0.78; }, NP_BLACK.bright, 0.82 * (1 - 0.35 * slG) * life);
-        polarRibbon(ctx, slEnv, slS[si][0] + 0.03, slS[si][1] - 0.03, function () { return 0.0; }, function () { return 0.10; }, NP_BLACK.edge, 0.52 * life);
-      }
+      /* One continuous black-red crescent, no severed arcs. */
+      polarRibbon(ctx, slEnv, 0.02, 0.98, function () { return 0.0; }, function () { return 0.94; }, NP_BLACK.ink, 0.90 * (1 - 0.42 * slG) * life);
+      polarRibbon(ctx, slEnv, 0.03, 0.97, function () { return 0.62; }, function () { return 0.82; }, NP_BLACK.gold, 0.88 * (1 - 0.42 * slG) * life);
+      polarRibbon(ctx, slEnv, 0.04, 0.96, function () { return 0.72; }, function () { return 0.78; }, NP_BLACK.bright, 0.82 * (1 - 0.35 * slG) * life);
+      polarRibbon(ctx, slEnv, 0.05, 0.95, function () { return 0.0; }, function () { return 0.10; }, NP_BLACK.edge, 0.52 * life);
     }
 
     /* release flash: white-hot star over a black-red shock ring */
@@ -537,32 +535,24 @@
         colP, 0.82 * life * (1 - 0.25 * pe), 1, aid + pi * 47, null);
     }
 
-    /* main torn layers: black outer veil, wine body, crimson blade field, hot core */
-    var segA = segs(0.00, 0.998, [0.27, 0.54, 0.78], 1.0), i, qa, qb, pc, cf;
-    for (i = 0; i < segA.length; i++) {
-      qa = segA[i][0]; qb = segA[i][1]; pc = q2p((qa + qb) / 2);
-      cf = 1 - 0.34 * smooth(0.64, 0.97, u) * (1 - pc);
-      ribbonPiece(qa, qb, 0.74, 0, NP_BLACK.ink, 0.94 * life * cf, 1, aid + 11, null);
-      ribbonPiece(qa + spanT * 0.012, qb - spanT * 0.012, 0.62, 0, NP_BLACK.body, 0.93 * life * cf, 1, aid + 13, null);
-      ribbonPiece(qa + spanT * 0.024, qb - spanT * 0.024, 0.46, 0, NP_BLACK.gold, 0.92 * life * cf, 0, aid + 17, null);
-      ribbonPiece(qa + spanT * 0.036, qb - spanT * 0.036, 0.30, 0, NP_BLACK.bright, 0.86 * life * cf, 0, aid + 19, null);
+    /* main layers: one continuous black sheath from tail to head */
+    var qa = qOf(0.00), qb = qOf(0.998), pc = q2p((qa + qb) / 2), cf;
+    cf = 1 - 0.34 * smooth(0.64, 0.97, u) * (1 - pc);
+    ribbonPiece(qa, qb, 0.74, 0, NP_BLACK.ink, 0.94 * life * cf, 1, aid + 11, null);
+    ribbonPiece(qa + spanT * 0.012, qb - spanT * 0.012, 0.62, 0, NP_BLACK.body, 0.93 * life * cf, 1, aid + 13, null);
+    ribbonPiece(qa + spanT * 0.024, qb - spanT * 0.024, 0.46, 0, NP_BLACK.gold, 0.92 * life * cf, 0, aid + 17, null);
+    ribbonPiece(qa + spanT * 0.036, qb - spanT * 0.036, 0.30, 0, NP_BLACK.bright, 0.86 * life * cf, 0, aid + 19, null);
+    /* outer edge rims: continuous violet shadow and red razor */
+    qa = qOf(0.03); qb = qOf(0.985);
+    for (var ws = -1; ws <= 1; ws += 2) {
+      ribbonPiece(qa, qb, 0.055, ws * 0.815, ws < 0 ? NP_BLACK.violet : NP_BLACK.ink, 0.58 * life, 1, aid + 21 + (ws > 0 ? 3 : 0), null);
+      ribbonPiece(qa, qb, 0.026, ws * 0.79, NP_BLACK.bright, 0.84 * life, 1, aid + 27 + (ws > 0 ? 3 : 0), null);
     }
-    /* outer edge rims: violet shadow then red razor */
-    var rimS = segs(0.03, 0.985, [0.25, 0.50, 0.74, 0.90], 1.45), ri2;
-    for (ri2 = 0; ri2 < rimS.length; ri2++) {
-      qa = rimS[ri2][0]; qb = rimS[ri2][1];
-      for (var ws = -1; ws <= 1; ws += 2) {
-        ribbonPiece(qa, qb, 0.055, ws * 0.815, ws < 0 ? NP_BLACK.violet : NP_BLACK.ink, 0.58 * life, 1, aid + 21 + (ws > 0 ? 3 : 0), null);
-        ribbonPiece(qa, qb, 0.026, ws * 0.79, NP_BLACK.bright, 0.84 * life, 1, aid + 27 + (ws > 0 ? 3 : 0), null);
-      }
-    }
-    /* white-hot core: broken, slightly narrower than the gold version to read as a black sword */
-    var coreSeg = segs(0.04, 0.985, [0.31, 0.62, 0.88], 0.42), ci;
-    for (ci = 0; ci < coreSeg.length; ci++) {
-      ribbonPiece(coreSeg[ci][0], coreSeg[ci][1], 0.27, 0, NP_BLACK.edge, 0.56 * life, 0, aid + 31, null);
-      ribbonPiece(coreSeg[ci][0] + spanT * 0.004, coreSeg[ci][1] - spanT * 0.004, 0.150, 0, NP_BLACK.white, 0.96 * life, 0, aid + 33, null);
-      ribbonPiece(coreSeg[ci][0] + spanT * 0.010, coreSeg[ci][1] - spanT * 0.010, 0.070, 0, NP_BLACK.core, 0.98 * life, 0, aid + 35, null);
-    }
+    /* white-hot core: continuous, slightly narrower than the gold version to read as a black sword */
+    qa = qOf(0.04); qb = qOf(0.985);
+    ribbonPiece(qa, qb, 0.27, 0, NP_BLACK.edge, 0.56 * life, 0, aid + 31, null);
+    ribbonPiece(qa + spanT * 0.004, qb - spanT * 0.004, 0.150, 0, NP_BLACK.white, 0.96 * life, 0, aid + 33, null);
+    ribbonPiece(qa + spanT * 0.010, qb - spanT * 0.010, 0.070, 0, NP_BLACK.core, 0.98 * life, 0, aid + 35, null);
     linePx(ctx, fr.ux * qOf(0.25) * L, fr.uy * qOf(0.25) * L, fr.ux * (headT - spanT * 0.015) * L, fr.uy * (headT - spanT * 0.015) * L,
       NP_BLACK.core, 0.76 * life, 2);
 
@@ -837,7 +827,8 @@
       if (low && si > 6) continue;
       S = strands[si];
       sa = tailT + spanT * S.t0; sb = headT - spanT * S.t1;
-      segs = segsOf(sa, sb, S.br, 1);
+      /* Continuous veils: edge tears stay, body chunks do not. */
+      segs = [[sa, sb]];
       for (k = 0; k < segs.length; k++) {
         qa = segs[k][0]; qb = segs[k][1];
         if (qb <= qa + 0.002) continue;
@@ -905,29 +896,24 @@
     /* ---- white-hot inner edge: short, broken, strong head only ---- */
     (function () {
       var cs = 0.40, csegs, i, ampFn;
-      csegs = segsOf(qOf(cs), headT, [0.70], 0.44);
+      csegs = [[qOf(cs), headT]];
       ampFn = function (p) { return smooth(cs, 0.72, p); };
       for (i = 0; i < csegs.length; i++) {
         ribbonPiece(csegs[i][0], csegs[i][1], 0.100, 0, 0, COL.accent, 0.42 * life, 0, 0, ampFn);
         ribbonPiece(csegs[i][0], csegs[i][1], 0.052, 0, 0, COL.core, 0.96 * life, 0, 0, ampFn);
       }
-      /* broken 2px-hot hairline: four tapered slim polys, no per-dot fillRect flood. */
+      /* continuous 2px-hot hairline with a tapered shape, no broken shards. */
       var qa0 = qOf(cs + 0.04), qb0 = headT - spanT * 0.006;
-      var hairSegs = arcSplit(qa0, qb0, [0.30, 0.55, 0.78], 0.010), hs, hq, hp, hlt, hoff, hw2, hx0, hy0, ha, hb, hup, hdn, hn;
-      for (hs = 0; hs < hairSegs.length; hs++) {
-        ha = hairSegs[hs][0]; hb = hairSegs[hs][1];
-        hn = Math.max(2, Math.min(20, Math.ceil((hb - ha) * L / 8)));
-        hup = []; hdn = [];
-        for (i = 0; i <= hn; i++) {
-          hq = ha + (hb - ha) * i / hn; hp = q2p(hq); hlt = i / hn;
-          hoff = Math.sin(hp * PI) * H * 0.012;
-          hw2 = Math.max(0.8, 1.2 * Math.pow(Math.sin(Math.PI * hlt), 0.45));
-          hx0 = fr.ux * hq * L + fr.nx * hoff; hy0 = fr.uy * hq * L + fr.ny * hoff;
-          hup.push([snap(hx0 + fr.nx * hw2), snap(hy0 + fr.ny * hw2)]);
-          hdn.push([snap(hx0 - fr.nx * hw2), snap(hy0 - fr.ny * hw2)]);
-        }
-        fillPoly(ctx, hup.concat(hdn.reverse()), COL.core, 0.82 * life);
+      var hn = Math.max(2, Math.min(60, Math.ceil((qb0 - qa0) * L / 8))), hq, hp, hlt, hoff, hw2, hx0, hy0, hup = [], hdn = [];
+      for (i = 0; i <= hn; i++) {
+        hq = qa0 + (qb0 - qa0) * i / hn; hp = q2p(hq); hlt = i / hn;
+        hoff = Math.sin(hp * PI) * H * 0.012;
+        hw2 = Math.max(0.8, 1.2 * Math.pow(Math.sin(Math.PI * hlt), 0.45));
+        hx0 = fr.ux * hq * L + fr.nx * hoff; hy0 = fr.uy * hq * L + fr.ny * hoff;
+        hup.push([snap(hx0 + fr.nx * hw2), snap(hy0 + fr.ny * hw2)]);
+        hdn.push([snap(hx0 - fr.nx * hw2), snap(hy0 - fr.ny * hw2)]);
       }
+      fillPoly(ctx, hup.concat(hdn.reverse()), COL.core, 0.82 * life);
     })();
 
     /* ---- head: white-hot spear + amber star + fanned spikes ---- */

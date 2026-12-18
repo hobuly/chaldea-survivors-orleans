@@ -504,12 +504,10 @@
         outer: function () { return Math.min(slR, 190); },
         thick: function (f) { return clamp(H * 0.34, 14, 58) * (0.32 + 0.68 * Math.sin(PI * clamp(f, 0.02, 0.98))); }
       };
-      var slS = arcSplit(0.02, 0.98, [0.32, 0.66], 0.028 + 0.04 * slG);
-      for (var si = 0; si < slS.length; si++) {
-        polarRibbon(ctx, slEnv, slS[si][0], slS[si][1], function () { return 0.0; }, function () { return 0.92; }, NP_GOLD.deep, 0.64 * (1 - 0.45 * slG) * life);
-        polarRibbon(ctx, slEnv, slS[si][0] + 0.01, slS[si][1] - 0.01, function () { return 0.14; }, function () { return 0.72; }, NP_GOLD.bright, 0.88 * (1 - 0.45 * slG) * life);
-        polarRibbon(ctx, slEnv, slS[si][0] + 0.02, slS[si][1] - 0.02, function () { return 0.30; }, function () { return 0.48; }, NP_GOLD.white, 0.90 * (1 - 0.35 * slG) * life);
-      }
+      /* One continuous crescent: no severed chunks or holes along the cutting arc. */
+      polarRibbon(ctx, slEnv, 0.02, 0.98, function () { return 0.0; }, function () { return 0.92; }, NP_GOLD.deep, 0.64 * (1 - 0.45 * slG) * life);
+      polarRibbon(ctx, slEnv, 0.03, 0.97, function () { return 0.14; }, function () { return 0.72; }, NP_GOLD.bright, 0.88 * (1 - 0.45 * slG) * life);
+      polarRibbon(ctx, slEnv, 0.04, 0.96, function () { return 0.30; }, function () { return 0.48; }, NP_GOLD.white, 0.90 * (1 - 0.35 * slG) * life);
     }
 
     /* --- release flash / shock rings at the hero (screen-centre readable) --- */
@@ -557,33 +555,25 @@
         colP, 0.80 * life * (1 - 0.25 * pe), 1, aid + pi * 47, null);
     }
 
-    /* --- main gold sheath layers, split into torn segments --- */
-    var segA = segs(0.00, 0.998, [0.28, 0.55, 0.79], 1.0), i, qa, qb, pc, cf;
-    for (i = 0; i < segA.length; i++) {
-      qa = segA[i][0]; qb = segA[i][1]; pc = q2p((qa + qb) / 2);
-      cf = 1 - 0.34 * smooth(0.64, 0.97, u) * (1 - pc);
-      ribbonPiece(qa, qb, 0.72, 0, NP_GOLD.deep, 0.84 * life * cf, 1, aid + 11, null);
-      ribbonPiece(qa + spanT * 0.010, qb - spanT * 0.010, 0.63, 0, NP_GOLD.body, 0.95 * life * cf, 0, aid + 13, null);
-      ribbonPiece(qa + spanT * 0.020, qb - spanT * 0.020, 0.50, 0, NP_GOLD.gold, 0.94 * life * cf, 0, aid + 17, null);
-      ribbonPiece(qa + spanT * 0.034, qb - spanT * 0.034, 0.35, 0, NP_GOLD.bright, 0.90 * life * cf, 0, aid + 19, null);
+    /* --- main gold sheath layers: one continuous ribbon from tail to head --- */
+    var qa = qOf(0.00), qb = qOf(0.998), pc = q2p((qa + qb) / 2), cf;
+    cf = 1 - 0.34 * smooth(0.64, 0.97, u) * (1 - pc);
+    ribbonPiece(qa, qb, 0.72, 0, NP_GOLD.deep, 0.84 * life * cf, 1, aid + 11, null);
+    ribbonPiece(qa + spanT * 0.010, qb - spanT * 0.010, 0.63, 0, NP_GOLD.body, 0.95 * life * cf, 0, aid + 13, null);
+    ribbonPiece(qa + spanT * 0.020, qb - spanT * 0.020, 0.50, 0, NP_GOLD.gold, 0.94 * life * cf, 0, aid + 17, null);
+    ribbonPiece(qa + spanT * 0.034, qb - spanT * 0.034, 0.35, 0, NP_GOLD.bright, 0.90 * life * cf, 0, aid + 19, null);
+    /* flanking wing ribbons: continuous edges, no torn slices */
+    qa = qOf(0.06); qb = qOf(0.98); pc = q2p((qa + qb) / 2);
+    for (var ws = -1; ws <= 1; ws += 2) {
+      ribbonPiece(qa, qb, 0.070, ws * 0.80, ws < 0 ? NP_GOLD.edge : NP_GOLD.gold,
+        0.72 * life * (0.72 + 0.28 * pc), 1, aid + 23 + (ws > 0 ? 3 : 0), null);
     }
-    /* flanking wing ribbons, outside the sheath but inside fx width */
-    var wingS = segs(0.06, 0.98, [0.34, 0.62, 0.86], 1.5), wi;
-    for (wi = 0; wi < wingS.length; wi++) {
-      qa = wingS[wi][0]; qb = wingS[wi][1]; pc = q2p((qa + qb) / 2);
-      for (var ws = -1; ws <= 1; ws += 2) {
-        ribbonPiece(qa, qb, 0.070, ws * 0.80, ws < 0 ? NP_GOLD.edge : NP_GOLD.gold,
-          0.72 * life * (0.72 + 0.28 * pc), 1, aid + 23 + (ws > 0 ? 3 : 0), null);
-      }
-    }
-    /* white-hot core: continuous shard with a forced single break, then filament */
-    var coreSeg = segs(0.04, 0.985, [0.32, 0.63, 0.88], 0.42), ci;
-    for (ci = 0; ci < coreSeg.length; ci++) {
-      ribbonPiece(coreSeg[ci][0], coreSeg[ci][1], 0.30, 0, NP_GOLD.halo, 0.78 * life, 0, aid + 31, null);
-      ribbonPiece(coreSeg[ci][0] + spanT * 0.004, coreSeg[ci][1] - spanT * 0.004, 0.175, 0, NP_GOLD.white, 0.96 * life, 0, aid + 33, null);
-      ribbonPiece(coreSeg[ci][0] + spanT * 0.010, coreSeg[ci][1] - spanT * 0.010, 0.085, 0, NP_GOLD.core, 0.98 * life, 0, aid + 35, null);
-    }
-    /* 2px white core hairline ties the shards without closing the breaks */
+    /* white-hot core: a single unbroken sheath, then a thin continuous filament */
+    qa = qOf(0.04); qb = qOf(0.985);
+    ribbonPiece(qa, qb, 0.30, 0, NP_GOLD.halo, 0.78 * life, 0, aid + 31, null);
+    ribbonPiece(qa + spanT * 0.004, qb - spanT * 0.004, 0.175, 0, NP_GOLD.white, 0.96 * life, 0, aid + 33, null);
+    ribbonPiece(qa + spanT * 0.010, qb - spanT * 0.010, 0.085, 0, NP_GOLD.core, 0.98 * life, 0, aid + 35, null);
+    /* 2px white core hairline: continuity bridge over the whole body */
     linePx(ctx, fr.ux * qOf(0.24) * L, fr.uy * qOf(0.24) * L, fr.ux * (headT - spanT * 0.015) * L, fr.uy * (headT - spanT * 0.015) * L,
       NP_GOLD.core, 0.78 * life, 2);
 
@@ -849,7 +839,8 @@
       if (low && si > 5) continue;
       S = strands[si];
       sa = tailT + spanT * S.t0; sb = headT - spanT * S.t1;
-      segs = segsOf(sa, sb, S.br, 1);
+      /* Continuous body strands: layer variety comes from offsets/colors/edges, not severed chunks. */
+      segs = [[sa, sb]];
       for (k = 0; k < segs.length; k++) {
         qa = segs[k][0]; qb = segs[k][1];
         if (qb <= qa + 0.002) continue;
@@ -918,7 +909,7 @@
     /* ---- white-hot core: only the forward section, thinning into the tail ---- */
     (function () {
       var cs = 0.38, csegs, i, ampFn;
-      csegs = segsOf(qOf(cs), headT, [0.72], 0.5);
+      csegs = [[qOf(cs), headT]];
       ampFn = function (p) { return smooth(cs, 0.68, p); };
       for (i = 0; i < csegs.length; i++) {
         ribbonPiece(csegs[i][0], csegs[i][1], 0.105, 0, 0, pal.halo, 0.50 * life, 0, 0, ampFn);
