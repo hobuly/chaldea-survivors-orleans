@@ -176,6 +176,7 @@ function create(opts={}){
   }
   if(e.holdUntil){e.overkill+=dmg;return 0}
   if(e.boss&&e.vulnerableUntil>s.time&&source?.defId)dmg*=1.35;
+  const ix=e.x,iy=e.y;
   const take=Math.min(e.hp,dmg);e.hp-=take;e.hitAt=s.time;e.lastMeta={...meta,by:source?.uid};s.stats.damage+=take;
   if(source?.defId)source.damageDealt=(source.damageDealt||0)+take;
   // A single non-periodic hit over 60% of max health knocks normal/elite monsters back; bosses brace.
@@ -193,6 +194,7 @@ function create(opts={}){
   if(e.hp<=0&&gear('delay')&&!e.boss&&!e.elite&&(e.stoneUntil>s.time||e.stunUntil>s.time)){
    e.holdUntil=s.time+1;e.stunUntil=e.holdUntil;e.overkill=dmg-take;e.hp=.001;
   }
+  g.Impact32?.record(s,e,source,meta,dmg,ix,iy);
   log('hit',{by:source?.uid,target:e.uid,amount:take,actionId:meta.actionId,skill:meta.kind,x:e.x,y:e.y});return take
  }
  function damage(amount,source,meta={}){

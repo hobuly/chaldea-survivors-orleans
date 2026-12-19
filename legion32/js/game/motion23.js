@@ -1,8 +1,7 @@
 (function(CS){
 'use strict';
 const db=CS.frames23,ids=Object.keys(db),imgs={},height=[102,102,104,106,106,105,106,133,106],bar=[115,116,128,131,148,114,124,135,155];
-const corrected=CS.frames26;
-const ready=OrleansBoot.bind(imgs,ids.concat(Object.keys(corrected).map(id=>id+'26')),'assets/motion23/');
+const ready=OrleansBoot.bind(imgs,ids,'assets/motion23/');
 const round=Math.round;
 const effects=[['#58c6ff','#fff4b4'],['#ed265e','#e58bff'],['#3ee1d4','#fff5ab'],['#ff59a4','#f8b5ff'],['#ffce65','#fff8df'],['#ff7627','#fff986'],['#7ee0ff','#ffafcd'],['#c991ff','#e8faff'],['#a92455','#ffd295']];
 let fx=true;
@@ -141,13 +140,14 @@ function grip26(id,p,point){
 }
 
 
-function stamp(c,id,p,x,y,original=false){
- const fixed=!original&&corrected[id]?.[p.tag]?.[p.n];
- const [l,t,w,h,px,py]=fixed||db[id][p.tag][p.n];
+function stamp(c,id,p,x,y){
+ const fixed=window.fastManifest.assets[id].frames[p.tag]?.[p.n];
+ if(!fixed||!imgs[id])throw Error('缺少动作 '+id+' '+p.tag+' '+p.n);
+ const [l,t,w,h,px,py]=fixed;
  c.save();c.translate(round(x),round(y));if(p.flip)c.scale(-1,1);c.imageSmoothingEnabled=false;
  // Match the cool side-view armor under the field light. Hit flash takes priority.
  if(id==='alter'&&p.tag==='diag'&&c.filter==='none')c.filter='hue-rotate(-8deg) saturate(1.22) brightness(.96)';
- c.drawImage(imgs[fixed?id+"26":id],l,t,w,h,-px,-py,w,h);c.restore()
+ c.drawImage(imgs[id],l,t,w,h,-px,-py,w,h);c.restore()
 }
 function shadow(c,b,m){
  const lift=m.moving&&!(m.action23?.kind===1&&b.time<m.action23.end)?Math.sin((m.phase23||0)*Math.PI*2)**2:0;

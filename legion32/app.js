@@ -52,11 +52,12 @@ function drills(){
  show('drills','<div class="panel drillPanel"><div class="row between"><h2>战斗练习</h2><div class="row">'+fullButton()+button('home','返回章节')+'</div></div><p>限时两分钟 · 不影响存档</p><div class="drillGrid">'+cards+'</div></div>')
 }
 function select(reset=false){
+ OrleansBoot.warm([hero]);OrleansBoot.prefetch();
  if(reset)skill='';
  const pool=H.pools[hero].filter(o=>!o.need),item=pool.find(k=>k.id===skill)||pool[0];skill=item.id;
  let roster=heroes.map(id=>{const locked=id==='jalter'&&!jalterOpen();return button('hero:'+id,'<img src="'+asset27('assets/portraits/'+id+'.png')+'"><span>'+N[id]+(locked?' · 通关解锁':'')+'</span>','face '+(hero===id?'on':'')+(locked?' locked':''),locked)}).join('');
  let list=pool.map((o,i)=>button('skill:'+i,esc(o.title),skill===o.id?'on':'')).join('');
- show('select','<div class="sheetwide"><div class="row between"><div><div class="label">出击编成</div><h2>选择队长</h2></div><div class="row">'+fullButton()+button('home','返回章节')+'</div></div><div class="columns"><div><div class="roster">'+roster+'</div><div class="row between"><small>'+(jalterOpen()?'九位从者已开放':'通关一次解锁黑贞')+'</small>'+button('random','随机组合','quiet')+'</div></div><div><div class="sample"><canvas id="sample" width="214" height="191"></canvas><div><span class="label">'+tags[hero][0]+'</span><h2>'+N[hero]+'</h2><p>'+tags[hero][1]+'</p></div></div><b>起始能力</b> <small>任选一项</small><div class="shelf">'+list+'</div><div class="description"><b>'+esc(item.title)+'</b><span>'+esc(item.desc)+'</span></div></div></div><footer class="row between"><small>'+(read('save')?'出击会替换本章的临时存档。':'WASD/拖动移动 · 自动攻击')+'</small>'+button('start','出击　›','gold big')+'</footer></div>','setup')
+ show('select','<div class="sheetwide"><div class="row between"><div><div class="label">出击编成</div><h2>选择队长</h2></div><div class="row">'+fullButton()+button('home','返回章节')+'</div></div><div class="columns"><div><div class="roster">'+roster+'</div><div class="row between"><small>'+(jalterOpen()?'九位从者已开放':'通关一次解锁黑贞')+'</small>'+button('random','随机组合','quiet')+'</div></div><div><div class="sample"><canvas id="sample" width="214" height="191" style="background:url('+asset27('assets/portraits/'+hero+'.png')+') center / 96px 96px no-repeat"></canvas><div><span class="label">'+tags[hero][0]+'</span><h2>'+N[hero]+'</h2><p>'+tags[hero][1]+'</p></div></div><b>起始能力</b> <small>任选一项</small><div class="shelf">'+list+'</div><div class="description"><b>'+esc(item.title)+'</b><span>'+esc(item.desc)+'</span></div></div></div><footer class="row between"><small>'+(read('save')?'出击会替换本章的临时存档。':'WASD/拖动移动 · 自动攻击')+'</small>'+button('start','出击　›','gold big')+'</footer></div>','setup')
 }
 let resizeFrame=0;
 function resize(){
@@ -78,6 +79,15 @@ function queueResize(){
 }
 function save(){if(s?.drill)return;if(game&&!['victory','dead','timeout'].includes(s.phase)){store('save',game.save());lastSave=s.time;if(s.records.some(v=>!history.records.includes(v))){history.records=[...new Set([...history.records,...s.records])];store('history',history)}}}
 function launch(opt){
+ const snap=typeof opt.snapshot==='string'?JSON.parse(opt.snapshot):opt.snapshot;
+ let ids;
+ if(snap)ids=snap.party.map(m=>m.defId);
+ else if(opt.drill)ids=opt.drill==='stone'?['medusa']:['medusa','artoria','jalter'];
+ else ids=[{A:'medusa',B:'jeanne',C:'medusa'}[opt.scenario]||(heroes.includes(opt.leader)?opt.leader:'medusa')];
+ if(snap?.time>=300||opt.drill&&opt.drill!=='stone')ids.push('alter','jalter');
+ return OrleansBoot.gate(ids,()=>enterBattle(opt))
+}
+function enterBattle(opt){
  adaptiveLow=false;slowFrames=0;lastDrawFrame=-1;calmFrames=0;burstUntil=0;drawAt=0;
  game=O27Core.create({...opt,mobile:matchMedia('(pointer:coarse)').matches});s=game.state;hero=s.party[0].defId;difficulty=s.difficulty;notes={};if(!s.drill)first=false;s.startSkill??=Object.keys(s.party[0].cards)[0];seen=s.seq;hit=-1;lastSave=-1;
  if(!opt.snapshot&&!s.drill){history.runs++;store('history',history);save()}
@@ -98,6 +108,7 @@ function updateHud(){
  if(inspect)$('signal').textContent=sec(s.time)+' · '+s.enemies.length+' 敌 / '+s.kills+' 击败 · '+s.party.map(a=>a.defId+' '+a.dir23).join(' / ')
 }
 function choices(){
+ if(!OrleansBoot.slow)OrleansBoot.warm(s.choices.filter(o=>o.action==='join').map(o=>o.hero));
  let cards='',other='';
  s.choices.forEach((v,j)=>{
   let m=s.party[v.index],level=m?.cards?.[v.id]||0;
@@ -241,6 +252,16 @@ async function fullscreen(){
 
 function toggle(id){if(id==='classic'&&mode==='gallery'){settings[id]=!settings[id];gallery(true);return}settings[id]=!settings[id];if(s)Art.render(canvas,s,{...settings,debug:inspect});store('prefs',settings);if(mode==='home')home();else if(mode==='paused')pausePage()}
 function act(str){
+ if(!$('prepare').hidden)return;
+ if(['gallery','duel','world','sun','walk'].includes(str)||str.startsWith('row:')||str.startsWith('scene:')){
+  const [cmd,id]=str.split(':');
+  const ids=cmd==='sun'?['medusa']:cmd==='duel'||cmd==='scene'&&id==='6'?['jalter']:cmd==='row'?[id]:cmd==='scene'?[galleryId]:[hero];
+  if(cmd==='row'&&scenery===6)ids.push('jalter');
+  unlock();return OrleansBoot.gate(ids,()=>perform(str))
+ }
+ return perform(str)
+}
+function perform(str){
  if(str==='fullscreen')return fullscreen();
  if(str==='walk')return walkStart();
  if(str==='route'&&tour)return routePage();
@@ -296,12 +317,16 @@ function act(str){
  else if(k==='hero'){if(v==='jalter'&&!jalterOpen())return;hero=v;select(true)}
  else if(k==='random'){const open=heroes.filter(id=>id!=='jalter'||jalterOpen());hero=open[Math.floor(Math.random()*open.length)];const p=H.pools[hero].filter(k=>!k.need);skill=p[Math.floor(Math.random()*p.length)].id;select()}
  else if(k==='skill'){skill=H.pools[hero].filter(o=>!o.need)[+v].id;const h=document.querySelector('.shelf').scrollTop,k=sheet.scrollTop;select();document.querySelector('.shelf').scrollTop=h;sheet.scrollTop=k}
- else if(k==='start'){if(hero==='jalter'&&!jalterOpen()){hero='medusa';skill='';select(true);return}launch({leader:hero,skill,difficulty,seed:first?1217:Date.now()>>>0,scenario:'free'}),first=false}
+ else if(k==='start'){if(hero==='jalter'&&!jalterOpen()){hero='medusa';skill='';select(true);return}launch({leader:hero,skill,difficulty,seed:first?1217:Date.now()>>>0,scenario:'free'})}
  else if(k==='retry')launch({leader:hero,skill:s.startSkill||skill,difficulty,seed:s.seed,scenario:s.scenario});
  else if(k==='resume')pause();
  else if(k==='leave'&&s.drill)drills();
  else if(k==='leave'){save();if(noSave)pausePage();else home()}
- else if(k==='pick'){if(game.choose(+v))sync()}
+ else if(k==='pick'){
+   const o=s.choices[+v],join=o?.action==='join';
+   if(join)return OrleansBoot.gate([o.hero],()=>{if(s.choices[+v]===o&&game.choose(+v))sync()},false);
+   if(game.choose(+v))sync()
+ }
  else if(k==='seal'){if(game.seal(v,+z)){save();pausePage()}}
  else if(k==='freeze'){sheet.classList.add('freeze');sheet.querySelector('.panel').hidden=true;sheet.insertAdjacentHTML('beforeend',button('back','返回结算','gold'))}
  else if(k==='back'){sheet.classList.remove('freeze');sheet.querySelector('.panel').hidden=false;sheet.lastChild.remove()}
@@ -315,6 +340,7 @@ $('fullscreen').onclick=fullscreen;
 $('closeHelp').onclick=()=>{$('screenHelp').hidden=true};
 resize();syncScreen();
 onkeydown=e=>{
+ if(!$('prepare').hidden){if(e.code==='Escape')$('cancelLoad').click();return}
  if(e.repeat)return;
  if(!$('screenHelp').hidden){if(e.code==='Escape')$('screenHelp').hidden=true;return}
  if(mode==='walk'||mode==='route'){
@@ -426,8 +452,50 @@ function playStudy(ms){
  }
  m.np=42;m.unsealed=false;Art.render(canvas,study,{...settings,debug:false})
 }
+// One short synthesized sample per material/intensity, shared across targets.
+const impactClips=new Map();
+function impactAudio(v){
+ if(!v||!ac||settings.silent||ac.state!=='running')return;
+ const {voice,force,seed,lead,kill,group}=v;
+ const key=voice+force;
+ let buf=impactClips.get(key);
+ if(!buf){
+  const hz=ac.sampleRate,dur=.21+.048*force,n=Math.ceil(dur*hz);
+  buf=ac.createBuffer(1,n,hz);const data=buf.getChannelData(0);
+  const [pitch,tone,ring,grit]={
+   edge:[168,1630,2410,.63],spike:[146,930,2110,.54],
+   chain:[185,2310,3470,.45],fire:[128,380,730,.78],
+   glass:[205,1310,2090,.27],stone:[144,710,1640,.82]
+  }[voice];
+  const metal=voice==='chain',glass=voice==='glass',flame=voice==='fire',stone=voice==='stone';
+  let rng=717,lp=0,hp=0,phase=0;
+  for(let i=0;i<n;i++){
+   const t=i/hz,k=1+.23*(force-1),a=t/k;
+   const noise=((rng=Math.imul(rng,1664525)+1013904223|0)/2147483648);
+   lp+=.32*(noise-lp);hp+=.079*(lp-hp);
+   phase+=Math.PI*2*(pitch*.48/k+pitch*1.55*Math.exp(-a*116))/hz;
+   const body=(Math.sin(phase)+.32*Math.sin(phase*2.02))*Math.exp(-a*28);
+   const snap=(noise-lp)*Math.exp(-t*220)+2.2*(lp-hp)*Math.exp(-a*(flame?21:65));
+   const ping=(Math.sin(6.283*t*tone)+.58*Math.sin(6.283*t*ring))*Math.exp(-a*(metal?29:glass?22:60));
+   let tail=0;
+   if(metal||stone||glass){
+    const u=t-(metal?.048:.032);
+    if(u>0)tail=Math.min(1,u*1400)*Math.exp(-u*40)*(stone?lp*1.55:Math.sin(6.283*u*ring*.76)*.28)
+   }
+   data[i]=Math.min(1,t*2300,(dur-t)*250)*Math.tanh((.82*body+grit*snap+(metal||glass?.46:.21)*ping+tail)*1.24)
+  }
+  impactClips.set(key,buf)
+ }
+ const src=ac.createBufferSource(),gain=ac.createGain();
+ src.buffer=buf;src.playbackRate.value=.955+(seed%13)*.007;
+ gain.gain.value=(lead?1:.63)*(kill?1.1:1)*(group?1.11:1)*[0,.138,.185,.228][force];
+ src.connect(gain);gain.connect(ac.destination);src.start(ac.currentTime)
+}
+
+
 let notes={};
 function feedback(){
+ impactAudio(window.Impact32?.take(s));
  const now=s.time;
  for(const o of s.fx){
   if(o.actionId<=seen||o.start>now)continue;
@@ -437,10 +505,10 @@ function feedback(){
   if(o.kind==='poison')sound(119,.53,'sine',.051,192);
   else if(o.kind==='breath')sound(334,.42,'triangle',.05,73);
   else if(o.danger)sound(226,.17,'triangle',.044,480);
-  else if(id==='chain')sound(1380,.08,'sine',.026,520);
+  else if(id==='chain')sound(1380,.068,'sine',.012,520);
   else if(id==='heal'||id==='rescue'||id==='ascend')sound(667,.42,'sine',.04,1100);
-  else if(id==='pegasus'||id==='ward'||id==='light')sound(390,.42,'triangle',.035,840);
-  else sound(260,.08,'triangle',.02,80)
+  else if(id==='pegasus'||id==='ward'||id==='light')sound(390,.24,'triangle',.014,840);
+  else sound(260,.08,'triangle',.009,80)
  }
  seen=s.seq;
  if(s.party[0].hitAt>hit){hit=s.party[0].hitAt;sound(106,.17,'sawtooth',.04,36)}
@@ -501,8 +569,16 @@ function paintRoute(){
  }
  tour.dim=size
 }
+const lateWarm=new WeakSet();
 function frame(ms){
  if(mode==='run'){
+  if(s.time>=290&&!s.drill&&!lateWarm.has(s)){
+    lateWarm.add(s);OrleansBoot.warm(['alter','jalter'])
+  }
+  if(s.time>=329&&!s.drill&&(!OrleansBoot.has('alter')||!OrleansBoot.has('jalter'))){
+   game.pause(true);sync();OrleansBoot.gate(['alter','jalter'],()=>{if(mode==='paused'&&!document.hidden)pause()});
+   prev=ms;requestAnimationFrame(frame);return
+  }
   s.viewW=canvas.width;s.viewH=canvas.height;game.step(Math.max(0,Math.min(.12,(ms-prev)/1000)),vector());
   // The simulation is fixed at 60 Hz. Do not repaint the same state three times on a 180 Hz display.
   if(s.frame!==lastDrawFrame){
@@ -525,9 +601,10 @@ function frame(ms){
  else if(mode==='route')paintRoute();
  else if(mode==='sun'){
   if(frozenAt==null){lightTime=Math.max(0,(ms-epoch)/1000);paintSun()}
- }else if(mode==='select')Art.preview($('sample'),hero,ms/1000);else if(mode==='gallery')playStudy(ms)
+ }else if(mode==='select'&&OrleansBoot.has(hero)){const cv=$('sample');if(cv.style.background)cv.style.background='';Art.preview(cv,hero,ms/1000)}else if(mode==='gallery')playStudy(ms)
  prev=ms;requestAnimationFrame(frame)
 }
 window.APP={pause,launch,act,fullscreen,get game(){return game},get mode(){return mode},get state(){return s}};
-Art.ready.then(()=>{home();const id=qs.get('hero'),test=qs.get('scenario');if(qs.get('scene')==='walk'||window.START_WALK32)walkStart();else if(qs.get('scene')==='sun')sunView();else if(drills32.some(d=>d[0]===qs.get('drill')))launch({drill:qs.get('drill'),seed:1217,difficulty});else if(heroes.includes(id)&&(id!=='jalter'||jalterOpen())||['A','B','C'].includes(test))launch({leader:id,skill:qs.get('card'),seed:+qs.get('seed')||1217,difficulty,scenario:test||'free'});requestAnimationFrame(frame)}).catch(OrleansBoot.fatal);
+Art.ready.then(()=>{home();const id=qs.get('hero'),test=qs.get('scenario');if(qs.get('scene')==='walk'||window.START_WALK32)act('walk');else if(qs.get('scene')==='sun')act('sun');else if(drills32.some(d=>d[0]===qs.get('drill')))launch({drill:qs.get('drill'),seed:1217,difficulty});else if(heroes.includes(id)&&(id!=='jalter'||jalterOpen())||['A','B','C'].includes(test))launch({leader:id,skill:qs.get('card'),seed:+qs.get('seed')||1217,difficulty,scenario:test||'free'});else if(!OrleansBoot.slow)setTimeout(()=>{if(mode==='home')OrleansBoot.prefetch()},350);
+ requestAnimationFrame(frame)}).catch(OrleansBoot.fatal);
 })();

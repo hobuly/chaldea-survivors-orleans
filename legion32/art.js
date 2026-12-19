@@ -1293,6 +1293,8 @@ function render(canvas,s,options={}){
  if(options.overview&&w.country&&window.Atlas32)return Atlas32.render(c,s,options,land);
  zoom=Wild30.zoom(canvas.width,canvas.height);vw=canvas.width/zoom;vh=canvas.height/zoom;
  const follow=s.cameraFocus||m;camX=round(follow.x-vw/2);camY=round(follow.y-vh/2);
+ const impact=options.walk||options.overview?null:window.Impact32?.prepare(s,low,camX,camY,vw,vh);
+ if(impact){camX+=impact.x;camY+=impact.y}
  c.save();
  if(options.overview){
   const pad=options.clean?0:Math.min(canvas.height*.14,74*canvas.width/1280);
@@ -1392,6 +1394,7 @@ function render(canvas,s,options={}){
  for(const o of Art30.landmarks)if(visible(o,620))drawables.push([o.sort??o.y,8,o]);
  for(const row of Art30.floraRows(s,visible))drawables.push([row.y,9,row]);
  for(let e of s.enemies)if(visible(e))drawables.push([e.y,1,e]);
+ if(impact)for(const r of impact.corpse)drawables.push([r.y,10,r]);
  for(let z of w.soldiers)if(z.hp>0&&z.state!=='dead'&&visible(z))drawables.push([z.y,2,z]);
  if(visible(w.camp,308))drawables.push([824,3,w]);
  for(let i=s.party.length-1;i>=0;i--)drawables.push([s.party[i].y,4,s.party[i],i]);
@@ -1405,14 +1408,30 @@ function render(canvas,s,options={}){
   else if(kind===1){
    const occludes=!o.boss&&o.y>=m.y&&o.y-m.y<96+(o.height||0)&&abs(o.x-m.x)<58;
    if(occludes){c.save();c.globalAlpha=.30}
+   const impactPose=impact?.pose.get(o);
+   if(impactPose){c.save();Impact32.react(c,impactPose,t,impact.motion)}
    creature(o,s);
+   if(impactPose)c.restore();
    if(occludes)c.restore()
+  }
+  else if(kind===10){
+   const age=t-o.t;
+   c.save();
+   c.globalAlpha=.75*(1-clamp((age-.027)/.12,0,1));
+   if(impact.motion)Impact32.react(c,o,t,true);
+   else c.translate(o.x-o.target.x,o.y-o.target.y);
+   creature(o.target,s,true);
+   c.restore()
   }
   else if(kind===2)soldier(o);
   else if(kind===3){c.save();c.globalAlpha=min(cover(s,1120,824,52,135),o.camp.level>=2?cover(s,992,824,75,165):1);well(o);c.restore()}
   else if(kind===8)Art30.landmark(o,s,cover);
   else if(kind===9)Art30.floraRow(o,s);
-  else character(o,i,s);
+  else if(!i&&impact?.lean){
+   // Plant the feet, transfer the swing to the torso; beam release kicks back.
+   c.save();c.translate(o.x,o.y);c.transform(1,0,-impact.lean,1,0,0);c.translate(-o.x,-o.y);
+   character(o,i,s);c.restore()
+  }else character(o,i,s);
 
  }
  Art30.chaff(s,visible);Art30.dapples(s);Art30.lightOver(s,visible);
@@ -1424,7 +1443,7 @@ c.save();box(camX,camY,vw+1,vh+1,'rgba(8,18,68,'+(night*.16+air.rain*.045)+')');
  Art30.strikes(s);
  sky(s);Art30.pins(s);Art30.chains(s);
  if(r?.start)for(let e of s.enemies)if(e.rescueId===r.uid){const y=e.y-(e.height||0)-78;path([e.x-7,y-4,e.x,y+3,e.x+7,y-4],'#a3ffef',3)}
- Art30.hits(s,visible);Art30.stone(s,visible);Art30.confluence(s);blood31(m);
+ if(!impact)Art30.hits(s,visible);Art30.stone(s,visible);Art30.confluence(s);blood31(m);
  fireEdges(s,visible);
  for(let o of s.fx)if(o.danger){if(window.AllFX&&AllFX.claimDanger&&AllFX.claimDanger(c,o,s,t,low))continue;effect(o,s)}
  for(const e of s.enemies)if(e.vulnerableUntil>t&&visible(e)){
@@ -1452,7 +1471,8 @@ c.save();box(camX,camY,vw+1,vh+1,'rgba(8,18,68,'+(night*.16+air.rain*.045)+')');
   c.save();c.translate(x,y);c.rotate(angle);path([18,0,-8,-9,-3,0,-8,9],target.boss?'#ff965a':'#8ef6ed',0,true);c.restore();
   label(target.boss?'首领':target===r?'救援':'营地 · '+Math.round(Math.hypot(m.x-1200,m.y-860)/m.speed)+'秒',x,y-18,15)
  }
- if(window.AllFXFeedback&&AllFXFeedback.drawWorld)AllFXFeedback.drawWorld(c,s,t,low,{camX:camX,camY:camY,vw:vw,vh:vh});
+ if(impact)Impact32.draw(c,impact,t,low,sparks);
+ if(window.AllFXFeedback&&AllFXFeedback.drawWorld)AllFXFeedback.drawWorld(c,s,t,low,{camX:camX,camY:camY,vw:vw,vh:vh,impact});
  c.restore()
  if(window.AllFXFeedback&&AllFXFeedback.drawOverlay)AllFXFeedback.drawOverlay(c,s,t,low,{});
 }

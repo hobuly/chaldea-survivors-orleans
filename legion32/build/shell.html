@@ -1,0 +1,21 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>迦勒底幸存者 · 奥尔良 / 32 · 军团试炼</title><meta name="theme-color" content="#071428"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="迦勒底幸存者"><meta name="mobile-web-app-capable" content="yes"><link rel="apple-touch-icon" href="icon-192.png"><link rel="manifest" href="manifest.json?v=32i"><link rel="preload" as="image" href="{{map}}"><style>{{styles}}</style></head>
+<body><canvas id="field"></canvas>
+<div id="hud" hidden><div id="status"></div><div id="ailments"></div><div id="clock"></div><div id="hudActions"><button id="fullscreen" class="screenToggle" data-act="fullscreen" aria-label="进入全屏">全屏</button><button id="pause" onclick="APP.pause()">Ⅱ 暂停</button></div><div id="boss"></div><div id="signal"></div><div id="joy"><i></i></div></div>
+<div id="screenHelp" hidden role="dialog" aria-modal="true" aria-label="全屏说明"><div class="panel"><h2>全屏游玩</h2><p id="screenGuide"></p><button id="closeHelp" class="gold">知道了</button></div></div>
+<section id="sheet"><div class="panel startPanel">
+<div class="label">第一特异点　·　A.D. 1431</div>
+<h1>奥尔良</h1>
+<div class="row between"><b id="stage" role="status">正在连接迦勒底</b><strong id="percent"></strong></div>
+<progress id="download" aria-label="游戏资源下载进度" max="100"></progress>
+<div class="row between"><span id="bytes">正在打开章节</span><span id="count"></span></div>
+<small id="info">首次加载请稍候，建议横屏游玩</small>
+<div class="row"><button class="gold" id="retry" hidden>重试失败项</button><button id="partial" hidden>跳过装饰图，进入游戏</button></div>
+</div></section>
+
+<div id="prepare" role="dialog" aria-modal="true" aria-labelledby="loadTitle" hidden><div class="panel startPanel">
+<div class="label">第一特异点　·　奥尔良</div><div class="row between"><b id="loadTitle" role="status">正在准备战场</b><strong id="loadPct"></strong></div>
+<progress aria-label="战斗资源" max="100" value="0"></progress><small id="loadTotal"></small>
+<div class="row"><button id="again" class="gold" hidden>继续下载</button><button id="cancelLoad">返回</button></div></div></div>
+<script>window.CS={};function failed(){document.getElementById('stage').textContent='连接中断';document.getElementById('info').textContent='请检查网络后重试';const r=document.getElementById('retry');r.hidden=false;r.onclick=()=>location.reload()}</script>
+<script src="{{play}}" integrity="{{sri}}" onerror="failed()"></script>
+</body></html>

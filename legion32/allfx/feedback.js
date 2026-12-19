@@ -331,7 +331,7 @@
     /* rewind / load / seek: drop display memory, re-baseline xp */
     if (now < rec.lastNow - 0.0001) {
       evs.length = 0;
-      rec.prevXp = null;
+      rec.logTail=null;rec.prevXp = null;
       rec.stopUntil = -1; rec.stopKey = null; rec.heldKey = null; rec.stopAt = -1e9;
       rec.shakeUntil = -1; rec.shakeKey = null; rec.shakeAt = -1e9;
     }
@@ -347,16 +347,19 @@
     }
     evs.length = w;
 
+    // The world and overlay share a harvest. Avoid replaying a crowd's evicted hits.
     var from = now - CATCHUP;
 
     /* 1) damage / hurt / block from s.log (chronological forward scan of the tail) */
     var log = s.log;
-    if (log && log.length) {
+    var lastLog=rec.logTail;
+    if (log && log.length && lastLog!==log[log.length-1]) {
+      rec.logTail=log[log.length-1];
       var start = log.length;
       for (i = log.length - 1; i >= 0; i--) {
         var le = log[i];
         if (!le || typeof le.time !== 'number') continue;
-        if (le.time < from) break;
+        if (le===lastLog || le.time < from) break;
         start = i;
       }
       var p0 = playerOf(s);
@@ -376,7 +379,7 @@
             key: 'h|' + e.time + '|' + e.target + '|' + amt, t: e.time, type: 'dmg',
             text: fmtAmount(amt), color: damageColor(e.skill), uid: e.target,
             x: +e.x, y: +e.y, amt: amt, big: amt >= 25 || (big && amt >= 12) || amt >= 40,
-            amp: amp, stop: amp >= 2, life: 0.9
+            amp: window.Impact32 ? 0 : amp, stop: !window.Impact32 && amp >= 2, life: 0.66
           });
         } else if (e.kind === 'damage' && cfg.damage) {
           var damt = +e.amount;
@@ -444,8 +447,9 @@
   function drawNumbers(ctx, s, now, low, env, rec) {
     var evs = rec.events;
     var cap = low ? cfg.caps.numbersLow : cfg.caps.numbersNormal;
+    var spots=[],shown=0;
     var n = 0;
-    for (var i = 0; i < evs.length && n < cap; i++) {
+    for (var i = evs.length - 1; i >= 0 && n < cap; i--) {
       var ev = evs[i];
       var age = now - ev.t;
       if (age < 0 || age >= ev.life) continue;
@@ -467,7 +471,8 @@
       else if (ev.type === 'hurt') y -= 66;
       else y -= 78;
       if (!visible(env, x, y, 160)) continue;
-      var rise = Math.round(6 + 22 * u);
+      var pop=ev.type==='dmg'?Math.min(1,age/.11):0;
+      var rise = Math.round(6+22*u+(ev.type==='dmg'?15+15*pop*(2-pop):0));
       var drift = Math.round((hash(ev.seed, 3) - 0.5) * 14 * u);
       var px = Math.round(x + drift), py = Math.round(y - rise);
       var alpha = u < 0.68 ? 1 : clamp((1 - u) / 0.32, 0, 1);
@@ -477,6 +482,12 @@
         continue;
       }
       var cell = (!low && ev.big && (ev.type === 'dmg' || ev.type === 'hurt')) ? 4 : 2;
+      if(ev.type==='dmg'){
+        if(shown>=(low?4:6) || age<.033 || spots.some(v=>Math.abs(px-v.x)<56 && Math.abs(py-v.y)<37))continue;
+        if(ev.amt<1&&env?.impact)continue;
+        if(age<.104 && shown<2)cell+=1;
+        spots.push({x:px,y:py});shown++;
+      }
       drawNumberText(ctx, ev.text, px, py, cell, ev.color, alpha);
       n++; last.numbers++;
     }
@@ -548,6 +559,7 @@
         last.stars++;
       }
     }
+    if(env?.impact){st.stars+=last.stars;return}
     var enemies = s.enemies || [];
     for (i = 0; i < enemies.length && n < cap; i++) {
       var e = enemies[i];
