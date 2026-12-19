@@ -960,7 +960,7 @@ function release(g,e){
   let w=dark?202:231;
   if(dark&&(h(20)||h(23))){w+=h(23)?110:0;if(h(20))for(const q of m.marks)if(!q.used){q.used=true;w+=17}}
   w=Math.min(w,410);
-  ray(knd,o,b,6,.4,{hit:t+.4});later(.4,'beam',{a:o,b,w,knd,dark,angle:a});
+  const charge=ray(knd,o,b,6,.4,{hit:t+.4});charge.end=charge.hit;later(.4,'beam',{a:o,b,w,knd,dark,angle:a});
  }
 }
 function runEvent(g,z){

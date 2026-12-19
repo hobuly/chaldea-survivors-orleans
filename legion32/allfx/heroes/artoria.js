@@ -1,4 +1,1714 @@
-/* V32 AllFX hero module — artoria (蓝 Saber) — V4 FGO NP pass, pure render.
+// Selected V8 draws only. Retain V6 matching rules and all other draws.
+(function(live){
+ const chosen=new Set(["artoria.light.npWindup"]),picked=Object.create(null);
+ const scope={AllFX:{register:r=>{if(chosen.has(r.id))picked[r.id]=r.draw}},SaberDSH:live.SaberDSH};
+ (function(window){
+
+ /* V8 AllFX hero module — artoria (蓝 Saber) — pixel-cluster redraw, pure render.
+ * Contract: registers on global AllFX at load. Pure visual: reads fx only, never writes state/fx,
+ * no Math.random / Date / performance.now, no DOM/network. ctx save/restore paired.
+ *
+ * Pixel pipeline: every shape is classified per world 2px cell (paintGrid / paintPolar /
+ * paintLine) from the real fx geometry, then written as opaque 2px blocks in a prose order —
+ * silhouette ink -> body -> off-centre key light -> dark wedge -> local fringe -> specular
+ * cluster -> short ground reflection -> sparse trailing flecks. No soft shadowBlur, no
+ * anti-aliased stroke shells, no gradient glow; the only smooth rect is the shared UI plate.
+ *
+ * Routes (11, all registered): the 10 redrawn routes + locked artoria.light.fan130 which
+ * calls window.SaberDSH.draw(ctx, fx, u, low) verbatim (vendor A3 untouched).
+ */
+(function (root) {
+  'use strict';
+  var AFX = root.AllFX;
+  if (!AFX) throw new Error('AllFX core must load before artoria.js');
+  var PI = Math.PI, TAU = PI * 2, G = 2;
+
+  /* ---------------- palettes (limited, finite colour steps) ---------------- */
+  var COL = {
+    deep: '#142d8a', royal: '#3866e2', azure: '#5d95f6', ice: '#b0ebfb',
+    iceWhite: '#eafbfe', core: '#ffffff', halo: '#c5eefc', gold: '#f8d075',
+    goldHi: '#fcf0bf', ink: '#0d1f50', windDeep: '#12466b', windBody: '#2077a3',
+    windTone: '#5fc0de', windRim: '#cdf5fc'
+  };
+  /* Blue-white sword light: ink -> deep -> body -> azure -> sky -> ice -> pale -> white */
+  var PL = {
+    ink: '#0a1a4c', deep: '#1a3a9a', body: '#2553d6', azure: '#3a7cf0', sky: '#66b4ff',
+    ice: '#b9edff', pale: '#e2fbff', white: '#ffffff',
+    cyan: '#53e8ff', pink: '#ff82d2', violet: '#a184ff',
+    gold: '#ffd47e', goldHi: '#fff3cc'
+  };
+  /* Wind-king teal: same role ladder, teal hue, gold only as dust accents */
+  var PW = {
+    ink: '#082a3c', deep: '#0f4d66', body: '#126f8f', teal: '#1aa0c0', light: '#45cbe4',
+    rim: '#9ff0fd', pale: '#dbfcff', white: '#ffffff',
+    cyan: '#8df6ff', pink: '#ff9fdc', violet: '#a493ff', gold: '#ffe29a', goldHi: '#fff7d8'
+  };
+  /* Excalibur white-gold torrent + blue-white wind accents */
+  var PG = {
+    ink: '#361b04', deep: '#6b390a', bronze: '#9c5a15', gold: '#cf8b23',
+    bright: '#f2b244', pale: '#ffdf8c', white: '#fff8de', hot: '#ffffff',
+    orange: '#ff8a3a', pink: '#ff9ad8', violet: '#c08cff',
+    blueInk: '#0f2f78', blue: '#2f6ae0', bluePale: '#b6ecff', cyan: '#7fe6ff'
+  };
+  /* gold ladder for the NP back-sweep (same role slots as PL, warm hues) */
+  var PLG = {
+    ink: PG.ink, deep: PG.bronze, body: PG.gold, azure: PG.bright, sky: PG.bright,
+    ice: PG.pale, pale: PG.white, white: PG.hot, cyan: PG.cyan, pink: PG.pink,
+    violet: PG.violet, gold: PG.bright, goldHi: PG.pale
+  };
+  var NP_GOLD = {
+    ink: PG.ink, deep: PG.deep, body: PG.bronze, gold: PG.gold, bright: PG.bright,
+    edge: PG.pale, halo: PG.pale, white: PG.white, core: PG.hot, accent: PG.pale
+  };
+  var NP_SPEC = {
+    en: 'EXCALIBUR', sub: '誓约胜利之剑  ·  ARTORIA PENDRAGON',
+    gold: '#ffd45f', pale: '#fff3bf', name: 'artoria', np: 'Excalibur'
+  };
+
+  /* ---------------- deterministic helpers ---------------- */
+  function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
+  function smooth(a, b, x) { var t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); }
+  function easeOut(t) { t = clamp(t, 0, 1); return 1 - Math.pow(1 - t, 2.4); }
+  function num(v, d) { return (typeof v === 'number' && isFinite(v)) ? v : d; }
+  function frac(v) { return v - Math.floor(v); }
+  function angNorm(v) { v = v % TAU; if (v < 0) v += TAU; return v; }
+  function wrapPi(v) { v = angNorm(v); if (v > PI) v -= TAU; return v; }
+  function hash(a, b) {
+    var x = (Math.imul(a | 0, 374761393) + Math.imul(b | 0, 668265263)) | 0;
+    x = Math.imul(x ^ (x >>> 13), 1274126177);
+    return ((x ^ (x >>> 16)) >>> 0) / 4294967296;
+  }
+  function triBump(v, c, hw) { var t = 1 - Math.abs(v - c) / hw; return t > 0 ? t : 0; }
+  function polyKnots(x, K) {
+    if (x <= K[0][0]) return K[0][1];
+    var n = K.length, i, u;
+    if (x >= K[n - 1][0]) return K[n - 1][1];
+    for (i = 0; i < n - 1; i++) {
+      if (x <= K[i + 1][0]) {
+        u = (x - K[i][0]) / (K[i + 1][0] - K[i][0]);
+        u = u * u * (3 - 2 * u);
+        return K[i][1] + (K[i + 1][1] - K[i][1]) * u;
+      }
+    }
+    return K[n - 1][1];
+  }
+  function sweepSign(fx) {
+    var s = fx.sweep;
+    if (s === true) return 1;
+    if (s === false) return -1;
+    if (typeof s === 'string') {
+      s = s.toLowerCase();
+      if (s === 'cw' || s === '1' || s === '+1') return 1;
+      if (s === 'ccw' || s === '-1') return -1;
+    }
+    s = +s; if (s > 0) return 1; if (s < 0) return -1;
+    var f = fx.facing;
+    if (f === true) return 1;
+    if (f === false) return -1;
+    f = +f; if (f > 0) return 1; if (f < 0) return -1;
+    return ((fx.actionId | 0) & 1) ? 1 : -1;
+  }
+  function angleOf(fx) {
+    var a = num(fx.angle, NaN);
+    if (!isFinite(a) && isFinite(fx.x2) && isFinite(fx.y2)) a = Math.atan2(fx.y2 - fx.y, fx.x2 - fx.x);
+    return isFinite(a) ? a : 0;
+  }
+  function lineFrame(fx) {
+    var ox = num(fx.x, 0), oy = num(fx.y, 0);
+    var ang = num(fx.angle, NaN);
+    var x2 = num(fx.x2, NaN), y2 = num(fx.y2, NaN);
+    if (!isFinite(ang)) ang = (isFinite(x2) && isFinite(y2)) ? Math.atan2(y2 - oy, x2 - ox) : 0;
+    if (!isFinite(x2)) x2 = ox + Math.cos(ang) * 100;
+    if (!isFinite(y2)) y2 = oy + Math.sin(ang) * 100;
+    var dx = x2 - ox, dy = y2 - oy, L = Math.sqrt(dx * dx + dy * dy);
+    if (!(L > 1)) { dx = Math.cos(ang); dy = Math.sin(ang); L = 100; }
+    return {
+      ox: ox, oy: oy, L: L, ux: dx / L, uy: dy / L, nx: -dy / L, ny: dx / L,
+      ang: Math.atan2(dy, dx), dirAng: ang
+    };
+  }
+  function resetCtx(ctx) {
+    if (ctx.setLineDash) ctx.setLineDash([]);
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.shadowBlur = 0;
+    ctx.lineWidth = 1;
+  }
+
+  /* ---------------- pixel raster primitives (world-aligned 2px cells) ---------------- */
+  /* Paint every 2px cell whose centre is inside [x0,x1]x[y0,y1]; fn returns a CSS colour or ''. */
+  function paintGrid(ctx, x0, y0, x1, y1, fn) {
+    x0 = Math.floor(x0 / G) * G; y0 = Math.floor(y0 / G) * G;
+    x1 = Math.ceil(x1 / G) * G; y1 = Math.ceil(y1 / G) * G;
+    var x, y, c;
+    for (y = y0; y <= y1; y += G) {
+      for (x = x0; x <= x1; x += G) {
+        c = fn(x + G / 2, y + G / 2, x, y);
+        if (c) { ctx.fillStyle = c; ctx.fillRect(x, y, G, G); }
+      }
+    }
+  }
+  /* Polar bbox helper: centre (cx,cy), outer radius rMax; fn(r,a,dx,dy,X,Y,x,y). */
+  function paintPolar(ctx, cx, cy, rMax, fn) {
+    rMax = Math.max(2, rMax);
+    paintGrid(ctx, cx - rMax, cy - rMax, cx + rMax, cy + rMax, function (X, Y, x, y) {
+      var dx = X - cx, dy = Y - cy, r = Math.sqrt(dx * dx + dy * dy);
+      if (r > rMax) return '';
+      return fn(r, Math.atan2(dy, dx), dx, dy, X, Y, x, y);
+    });
+  }
+  /* Local (d, off) bbox in a rotated line frame -> world AABB, then paintLine test. */
+  function paintLine(ctx, fr, d0, d1, o0, o1, fn) {
+    var xa = fr.ox + fr.ux * d0 + fr.nx * o0, ya = fr.oy + fr.uy * d0 + fr.ny * o0;
+    var xb = fr.ox + fr.ux * d1 + fr.nx * o0, yb = fr.oy + fr.uy * d1 + fr.ny * o0;
+    var xc = fr.ox + fr.ux * d1 + fr.nx * o1, yc = fr.oy + fr.uy * d1 + fr.ny * o1;
+    var xd = fr.ox + fr.ux * d0 + fr.nx * o1, yd = fr.oy + fr.uy * d0 + fr.ny * o1;
+    var minx = Math.min(xa, xb, xc, xd), maxx = Math.max(xa, xb, xc, xd);
+    var miny = Math.min(ya, yb, yc, yd), maxy = Math.max(ya, yb, yc, yd);
+    paintGrid(ctx, minx - G, miny - G, maxx + G, maxy + G, function (X, Y, x, y) {
+      var rx = X - fr.ox, ry = Y - fr.oy;
+      var d = rx * fr.ux + ry * fr.uy, o = rx * fr.nx + ry * fr.ny;
+      if (d < d0 || d > d1 || o < o0 || o > o1) return '';
+      return fn(d, o, x, y);
+    });
+  }
+  /* Static per-cell dissolve: a cell survives while hash(cell) < life. */
+  function vis(life, x, y) {
+    if (life >= 0.999) return true;
+    if (life <= 0.004) return false;
+    return hash((x / G) | 0, (y / G) | 0) < life;
+  }
+  /* Barycentric test for a triangle in (pp, off/H) space. Returns [wa,wb,wc] or null. */
+  function bary(px, py, A, B, C) {
+    var d = (B[1] - C[1]) * (A[0] - C[0]) + (C[0] - B[0]) * (A[1] - C[1]);
+    if (Math.abs(d) < 1e-9) return null;
+    var wa = ((B[1] - C[1]) * (px - C[0]) + (C[0] - B[0]) * (py - C[1])) / d;
+    var wb = ((C[1] - A[1]) * (px - C[0]) + (A[0] - C[0]) * (py - C[1])) / d;
+    var wc = 1 - wa - wb;
+    if (wa < -0.001 || wb < -0.001 || wc < -0.001) return null;
+    return [wa, wb, wc];
+  }
+  /* Solid 2px pixel cluster (2x2 or 4x4 world px) snapped to the grid. */
+  function block(ctx, wx, wy, cells, color) {
+    cells = cells || 1;
+    var x = Math.floor(wx / G) * G, y = Math.floor(wy / G) * G;
+    ctx.fillStyle = color;
+    ctx.fillRect(x, y, G * cells, G * cells);
+  }
+  /* 4-point pixel star: centre 4px + stepped 4-direction arms, every arm a 2px cell. */
+  function pixStar(ctx, x, y, arm, rot, cCore, cArm, cTip, cDiag) {
+    arm = Math.max(3, arm | 0);
+    var cx = Math.round(x / G) * G, cy = Math.round(y / G) * G;
+    ctx.fillStyle = cCore; ctx.fillRect(cx - 2, cy - 2, 4, 4);
+    var k, q, a, s, px, py;
+    for (q = 0; q < 4; q++) {
+      a = rot + q * PI / 2;
+      for (k = 2; k <= arm; k += 2) {
+        s = (k >= arm - 2) ? cTip : cArm;
+        px = Math.round((cx + Math.cos(a) * k) / G) * G;
+        py = Math.round((cy + Math.sin(a) * k) / G) * G;
+        ctx.fillStyle = s; ctx.fillRect(px, py, 2, 2);
+      }
+    }
+    if (cDiag) {
+      for (q = 0; q < 4; q++) {
+        a = rot + PI / 4 + q * PI / 2;
+        px = Math.round((cx + Math.cos(a) * Math.max(3, arm * 0.55)) / G) * G;
+        py = Math.round((cy + Math.sin(a) * Math.max(3, arm * 0.55)) / G) * G;
+        ctx.fillStyle = cDiag; ctx.fillRect(px, py, 2, 2);
+      }
+    }
+  }
+  /* Short dithered ground reflection: flattened ellipse, 2–4 rows of 2px cells. */
+  function groundPatch(ctx, cx, cy, rx, rows, cCore, cEdge, life, low) {
+    if (life <= 0.01) return;
+    var ry = Math.max(1.5, rows * G);
+    var halfRx = Math.min(rx, low ? 16 : 30);
+    paintGrid(ctx, cx - halfRx - G, cy - ry - G, cx + halfRx + G, cy + ry + G, function (X, Y, x, y) {
+      var dx = (X - cx) / halfRx, dy = (Y - cy) / ry;
+      var e = dx * dx + dy * dy;
+      if (e > 1) return '';
+      var chk = (((x / G) | 0) + ((y / G) | 0)) & 1;
+      if (e > 0.5 && !chk) return '';
+      if (!vis(life, x, y)) return '';
+      ctx.globalAlpha = (e < 0.3 ? 0.62 : 0.4) * (low ? 0.8 : 1);
+      return (e < 0.30) ? cCore : cEdge;
+    });
+    ctx.globalAlpha = 1;
+  }
+
+  /* ---------------- shared UI: NP nameplate (same cast-wide "+" plate geometry) ---------------- */
+  function plateText(ctx, text, cx, y, spacing) {
+    var chars = String(text).split(''), i, ws = [], total = 0, w;
+    for (i = 0; i < chars.length; i++) {
+      w = (ctx.measureText ? ctx.measureText(chars[i]).width : 10);
+      ws.push(w); total += w + (i ? spacing : 0);
+    }
+    var x = cx - total / 2;
+    ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+    for (i = 0; i < chars.length; i++) { ctx.fillText(chars[i], x, y); x += ws[i] + spacing; }
+  }
+  function fillDiamond(ctx, x, y, rx, ry, color, alpha) {
+    if (alpha <= 0.004 || rx <= 0.2) return;
+    ctx.beginPath();
+    ctx.moveTo(x, y - ry); ctx.lineTo(x + rx, y); ctx.lineTo(x, y + ry); ctx.lineTo(x - rx, y);
+    ctx.closePath(); ctx.fillStyle = color; ctx.globalAlpha = clamp(alpha, 0, 1); ctx.fill();
+  }
+  function drawNpPlate(ctx, spec, alpha, low) {
+    if (!ctx || alpha <= 0.004 || typeof ctx.fillText !== 'function') return;
+    var cw = (ctx.canvas && +ctx.canvas.width) || 1024, ch = (ctx.canvas && +ctx.canvas.height) || 576;
+    var w = Math.min(456, cw - 72), h = 64, x = Math.round((cw - w) / 2), y = Math.round(ch * 0.085);
+    var cx = x + w / 2, cy = y + h / 2;
+    ctx.save();
+    if (ctx.setTransform) ctx.setTransform(1, 0, 0, 1, 0, 0);
+    resetCtx(ctx);
+    ctx.fillStyle = 'rgba(10, 9, 10, 0.84)';
+    ctx.beginPath();
+    ctx.moveTo(x + 16, y); ctx.lineTo(x + w - 16, y); ctx.lineTo(x + w, y + 16);
+    ctx.lineTo(x + w, y + h - 16); ctx.lineTo(x + w - 16, y + h); ctx.lineTo(x + 16, y + h);
+    ctx.lineTo(x, y + h - 16); ctx.lineTo(x, y + 16); ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = spec.gold; ctx.lineWidth = 2; ctx.beginPath();
+    ctx.moveTo(x + 18, y + 2); ctx.lineTo(x + w - 18, y + 2);
+    ctx.moveTo(x + 18, y + h - 2); ctx.lineTo(x + w - 18, y + h - 2);
+    ctx.moveTo(x + 4, y + 18); ctx.lineTo(x + 4, y + h - 18);
+    ctx.moveTo(x + w - 4, y + 18); ctx.lineTo(x + w - 4, y + h - 18);
+    ctx.stroke();
+    ctx.globalAlpha = 0.72 * alpha; ctx.strokeStyle = spec.pale; ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(x + 26, y + 8); ctx.lineTo(x + w - 26, y + 8);
+    ctx.moveTo(x + 26, y + h - 8); ctx.lineTo(x + w - 26, y + h - 8);
+    ctx.stroke();
+    ctx.globalAlpha = alpha;
+    fillDiamond(ctx, x + 32, cy, 11, 11, spec.gold, 0.95);
+    fillDiamond(ctx, x + 32, cy, 5.5, 12, spec.pale, 0.95);
+    fillDiamond(ctx, x + 32, cy, 2.5, 5, '#ffffff', 1);
+    fillDiamond(ctx, x + w - 32, cy, 7, 7, spec.gold, 0.82);
+    fillDiamond(ctx, x + w - 32, cy, 2.5, 2.5, '#ffffff', 0.95);
+    ctx.fillStyle = spec.pale; ctx.globalAlpha = alpha;
+    ctx.font = '700 ' + (String(spec.en).length > 13 ? 20 : 24) + 'px Georgia, "Times New Roman", serif';
+    plateText(ctx, spec.en, cx, y + 25, 3.0);
+    ctx.fillStyle = spec.gold;
+    ctx.font = '600 12px "Microsoft YaHei", "Yu Gothic", "Noto Sans SC", sans-serif';
+    plateText(ctx, spec.sub, cx, y + 46, 1.1);
+    fillDiamond(ctx, cx, y + 2, 4, 4, spec.gold, 0.96);
+    fillDiamond(ctx, cx, y + h - 2, 3, 3, spec.gold, 0.90);
+    ctx.restore();
+  }
+
+  /* ================================================================
+   * 1. SWORD-LIGHT LINE ENGINE — blue-white pixel sword cuts (lineWide / lineThin)
+   *    one continuous solid main spine; thin root -> eccentric belly -> waist ->
+   *    long forward tip biased to the lit upper side (dark side ends shorter).
+   *    Front-loaded white core, dark lower wedge, local fringe, staggered outer fangs.
+   * ================================================================ */
+  var BLADE_WIDE = [[0, 0.16], [0.07, 0.52], [0.18, 0.86], [0.32, 1.0], [0.46, 0.88], [0.58, 0.62], [0.66, 0.44], [1, 0]];
+  var BLADE_THIN = [[0, 0.20], [0.08, 0.58], [0.24, 0.86], [0.36, 1.0], [0.50, 0.72], [0.62, 0.60], [0.74, 0.66], [0.86, 0.50], [0.95, 0.26], [1, 0]];
+  function slashProfile(pp, wide) {
+    if (pp < 0) return 0; if (pp > 1) return 0;
+    if (wide && pp > 0.66) return 0.44 * Math.pow(1 - smooth(0.66, 1.0, pp), 1.05);
+    return polyKnots(pp, wide ? BLADE_WIDE : BLADE_THIN);
+  }
+  function wedgePen(pp, wide) {
+    var v = triBump(pp, 0.36, 0.13) * (wide ? 0.62 : 0.56);
+    v = Math.max(v, triBump(pp, 0.60, 0.07) * 0.45);
+    return v;
+  }
+  function paintTriLocal(ctx, fr, d0, spanD, H, A, B, C, fn) {
+    var i, pts = [A, B, C], minx = 1e9, maxx = -1e9, miny = 1e9, maxy = -1e9, p, wx, wy;
+    for (i = 0; i < 3; i++) {
+      p = pts[i];
+      wx = fr.ox + fr.ux * (d0 + spanD * p[0]) + fr.nx * (H * p[1]);
+      wy = fr.oy + fr.uy * (d0 + spanD * p[0]) + fr.ny * (H * p[1]);
+      if (wx < minx) minx = wx; if (wx > maxx) maxx = wx;
+      if (wy < miny) miny = wy; if (wy > maxy) maxy = wy;
+    }
+    paintGrid(ctx, minx - G, miny - G, maxx + G, maxy + G, function (X, Y, x, y) {
+      var rx = X - fr.ox, ry = Y - fr.oy;
+      var d = rx * fr.ux + ry * fr.uy, o = rx * fr.nx + ry * fr.ny;
+      var pp = (d - d0) / spanD, oy = o / H;
+      var w = bary(pp, oy, A, B, C);
+      if (!w) return '';
+      return fn(w, pp, oy, x, y) || '';
+    });
+  }
+  /* wide slash redraw: ONE asymmetric curved blade. Root narrow at the caster, lower edge
+   * concave (bows up toward the axis), upper edge convex, last 35% is the single long tip and
+   * the farthest point. White core only along the upper loaded section; the lower third is
+   * pressed by a large ink wedge. No belly-fish, no tail fin — only 1–2 tiny root slivers. */
+  function drawWideBlade(ctx, fx, u, low, gold) {
+    var fr = lineFrame(fx), L = fr.L;
+    var w = num(fx.width, 142); if (!(w > 1)) w = 142; w = clamp(w, 40, 190);
+    var H = w * 0.5 * 0.98, aid = fx.actionId | 0, P = gold ? PLG : PL;
+    u = clamp(num(u, 0), 0, 1);
+    if (u >= 0.988) return;
+    var reach = 0.30 + 0.70 * easeOut(clamp(u / 0.18, 0, 1));
+    var tailT = 0.90 * Math.pow(smooth(0.20, 0.95, u), 1.25);
+    var spanD = Math.max(4, L * (reach - tailT));
+    var d0 = tailT * L, d1 = reach * L;
+    var life = 1 - smooth(0.90, 0.992, u);
+    var late = smooth(0.52, 0.90, u);
+    function ccW(pp) { return -H * 0.78 * Math.pow(Math.sin(PI * Math.pow(clamp(pp, 0, 1), 0.88)), 1.3); }
+    function tW(pp) {
+      var t;
+      if (pp < 0.05) t = 0.07 + 0.10 * smooth(0, 0.05, pp);
+      else if (pp < 0.30) t = 0.17 + 0.36 * smooth(0.05, 0.30, pp);
+      else if (pp < 0.55) t = 0.53 + 0.17 * smooth(0.30, 0.55, pp);
+      else if (pp < 0.66) t = 0.70;
+      else t = 0.70 * Math.pow(1 - smooth(0.66, 1.0, pp), 1.06);
+      return t;
+    }
+    ctx.save(); resetCtx(ctx);
+    groundPatch(ctx, fr.ox, fr.oy + 2, 20, 4, P.ice, P.deep, life * (1 - smooth(0.25, 0.7, u)), low);
+
+    /* 1–2 tiny thin slivers at the root (not fins) */
+    if (!low) {
+      paintTriLocal(ctx, fr, d0, spanD, H, [-0.075, 0.10], [-0.005, 0.26], [0.03, 0.08],
+        function (wt, pp, oy, x, y) { return vis(life, x, y) ? P.deep : ''; });
+      paintTriLocal(ctx, fr, d0, spanD, H, [-0.060, -0.03], [-0.010, -0.14], [0.025, -0.02],
+        function (wt, pp, oy, x, y) { return vis(life, x, y) ? P.body : ''; });
+    }
+
+    paintLine(ctx, fr, d0 - G, d1 + G, -H * 2.15, H * 2.0, function (d, off, x, y) {
+      var pp = (d - d0) / spanD;
+      if (pp < 0 || pp > 1) return '';
+      if (!vis(life, x, y)) return '';
+      var thinK = 1 - (0.45 * late) * (1 - smooth(0.06, 0.30, pp));
+      var half = H * tW(pp) * thinK;
+      var cc = ccW(pp);
+      if (half < 1.0) { if (pp < 0.92 && Math.abs(off - cc) <= 1.5) return P.pale; return ''; }
+      var sc = off - cc;
+      if (Math.abs(sc) > half) return '';
+      /* white core: narrow ribbon set toward the upper (convex) edge, loaded section only */
+      var coreC = -0.34 * half;
+      var coreH = Math.max(1.6, 0.15 * half * (0.45 + 0.55 * Math.sin(PI * clamp((pp - 0.06) / 0.86, 0, 1))));
+      if (pp > 0.86) coreH *= 1 - 0.85 * smooth(0.86, 1.0, pp);
+      coreH = Math.max(1.6, coreH);
+      var hot = pp > 0.20 && pp < 0.80;
+      if (Math.abs(sc - coreC) <= coreH) return hot ? P.white : P.pale;
+      if (Math.abs(sc - coreC) <= coreH * 1.55) return P.pale;
+      if (sc < coreC) {
+        /* convex upper shell: halo -> ice -> sky -> azure -> blue -> deep/ink edge */
+        var uq = (coreC - sc) / (half + coreC);
+        if (low) {
+          if (uq < 0.40) return P.sky;
+          if (uq < 0.78) return P.azure;
+          if (uq < 0.93) return P.deep;
+          return P.ink;
+        }
+        if (uq < 0.16) return P.ice;
+        if (uq < 0.40) return P.sky;
+        if (uq < 0.64) return P.azure;
+        if (uq < 0.82) return P.blue;
+        if (uq < 0.94) return P.deep;
+        if (uq >= 0.94 && ((pp > 0.18 && pp < 0.28) || (pp > 0.58 && pp < 0.66))) return P.cyan;
+        return P.ink;
+      }
+      /* concave lower side: pale spill -> blue -> big ink wedge on the lower third */
+      var q = (sc - coreC) / (half - coreC);
+      var wf = 0.40 + 0.10 * Math.sin(pp * PI * 1.2);
+      if (low) {
+        if (q < 0.34) return P.sky;
+        if (q < 0.56) return P.azure;
+        if (q < wf + 0.06) return P.body;
+        return P.ink;
+      }
+      if (q < 0.16) return P.sky;
+      if (q < 0.32) return P.azure;
+      if (q < 0.46) return P.body;
+      if (q > wf - 0.05 && q < wf + 0.02) return (pp > 0.42) ? P.violet : P.pink;
+      if (q > wf) return (q > wf + 0.07) ? P.ink : P.deep;
+      return P.deep;
+    });
+
+    /* specular cluster on the lit upper bevel near the forward blade */
+    (function () {
+      var hp = 0.72, half2 = H * tW(hp), dd = d0 + spanD * hp, oo = ccW(hp) - half2 * 0.62;
+      var wx = fr.ox + fr.ux * dd + fr.nx * oo, wy = fr.oy + fr.uy * dd + fr.ny * oo;
+      if (!vis(life, Math.floor(wx / G) * G, Math.floor(wy / G) * G)) return;
+      block(ctx, wx, wy, low ? 1 : 2, P.white);
+      block(ctx, wx + G * 2, wy + G, 1, P.pale);
+    })();
+
+    /* sparse flecks near the tip, fixed ids */
+    (function () {
+      var n = low ? 2 : 7, i, h1, h2, h3, o, dd2, wx, wy, sz, drift;
+      var cols = [P.gold, P.ice, P.white, P.pink, P.sky];
+      for (i = 0; i < n; i++) {
+        h1 = hash(aid + i, 401); h2 = hash(aid + i, 409); h3 = hash(aid + i, 419);
+        drift = (26 + 90 * h2) * u;
+        o = ((i % 2) ? 1 : -1) * H * (0.30 + 0.30 * h3);
+        dd2 = d1 - (10 + 44 * h1) * (1 - 0.55 * u) + drift * 0.45;
+        wx = fr.ox + fr.ux * dd2 + fr.nx * o; wy = fr.oy + fr.uy * dd2 + fr.ny * o;
+        if (!vis(Math.max(life, 0.35), Math.floor(wx / G) * G, Math.floor(wy / G) * G)) continue;
+        sz = (i < 2) ? 2 : 1;
+        block(ctx, wx, wy, sz, cols[i % cols.length]);
+      }
+    })();
+    ctx.restore();
+  }
+
+  function drawSlashLight(ctx, fx, u, low, wide, gold) {
+    var fr = lineFrame(fx), L = fr.L;
+    var w = num(fx.width, wide ? 142 : 55);
+    if (!(w > 1)) w = wide ? 142 : 55;
+    w = wide ? clamp(w, 40, 190) : clamp(w, 14, 60);
+    var H = w * 0.5 * (wide ? 0.98 : 0.56), aid = fx.actionId | 0;
+    var P = gold ? PLG : PL;
+    u = clamp(num(u, 0), 0, 1);
+    if (u >= 0.988) return;
+    var reach = 0.30 + 0.70 * easeOut(clamp(u / 0.18, 0, 1));
+    var tailT = 0.90 * Math.pow(smooth(0.20, 0.95, u), 1.25);
+    var spanD = Math.max(4, L * (reach - tailT));
+    var d0 = tailT * L, d1 = reach * L;
+    var life = 1 - smooth(0.90, 0.992, u);
+    var late = smooth(0.52, 0.90, u);
+    var dnEnd = wide ? 0.86 : 0.90;           /* dark side stops at the shorter tip -> longest tip is upper */
+    ctx.save(); resetCtx(ctx);
+    groundPatch(ctx, fr.ox, fr.oy + 2, wide ? 22 : 12, wide ? 4 : 3, P.ice, P.deep, life * (1 - smooth(0.25, 0.7, u)), low);
+
+    /* detached tail slivers (normal only) */
+    if (!low) {
+      paintTriLocal(ctx, fr, d0, spanD, H, [-0.11, 0.22], [-0.01, 0.48], [0.03, 0.14],
+        function (wt, pp, oy, x, y) { return vis(life, x, y) ? P.deep : ''; });
+      paintTriLocal(ctx, fr, d0, spanD, H, [-0.08, -0.18], [-0.01, -0.38], [0.03, -0.10],
+        function (wt, pp, oy, x, y) { return vis(life, x, y) ? P.body : ''; });
+    }
+
+    /* main blade: upper lit shell, continuous spine, dark lower wedge */
+    paintLine(ctx, fr, d0 - G, d1 + G, -H * 1.45, H * 1.5, function (d, off, x, y) {
+      var pp = (d - d0) / spanD;
+      if (pp < 0 || pp > 1) return '';
+      if (!vis(life, x, y)) return '';
+      var bodyU = slashProfile(pp, wide);
+      var bodyD = slashProfile(Math.min(1, pp / dnEnd), wide);
+      var thinK = 1 - (0.50 * late) * (1 - smooth(0.10, 0.42, pp));
+      var upH = H * bodyU * 0.82 * thinK;
+      var dnH = H * bodyD * 1.05 * thinK * (1 + 0.20 * triBump(pp, 0.30, 0.22));
+      var cc = -H * 0.16 * smooth(0.06, 0.72, pp);
+      var coreH = H * (wide ? 0.10 : 0.12) * (0.45 + 0.55 * Math.sin(PI * clamp((pp - 0.04) / 0.92, 0, 1)));
+      if (pp > 0.80) coreH *= 1 - 0.85 * smooth(0.80, 1.0, pp);
+      coreH = Math.max(1.6, coreH);
+      var sc = off - cc;
+      var hot = wide ? (pp > 0.24 && pp < 0.62) : (pp > 0.18 && pp < 0.58);
+      if (sc <= -upH || sc >= dnH) {
+        if (pp < 0.86 && Math.abs(sc) <= 1.6) return hot ? P.white : P.pale;   /* unbroken 2px spine */
+        return '';
+      }
+      if (Math.abs(sc) <= coreH) return hot ? P.white : P.pale;
+      if (Math.abs(sc) <= coreH * 1.55) return P.pale;
+      if (sc < 0) {
+        var q = (-sc) / upH;
+        if (q > 0.965) {
+          if (!low && ((pp > 0.12 && pp < 0.20) || (pp > 0.52 && pp < 0.58) || (pp > 0.82 && pp < 0.90))) return P.cyan;
+          return P.deep;
+        }
+        if (q > 0.90) return P.deep;
+        if (q > 0.80) return P.body;
+        if (q > 0.66) return P.azure;
+        if (q > 0.48) return P.sky;
+        if (q > 0.26) return P.ice;
+        return P.sky;
+      }
+      var q2 = sc / dnH;
+      var pen = wedgePen(pp, wide) * (low ? 0.85 : 1);
+      if (q2 < coreH / dnH + 0.06) return P.pale;
+      if (pen > 0.04) {
+        var edge = 1 - pen;
+        if (q2 > edge - 0.07 && q2 < edge - 0.010) return low ? P.deep : (pp > 0.40 ? P.violet : P.pink);
+        if (q2 > edge) return (q2 > edge + 0.06) ? P.ink : P.deep;
+      }
+      if (q2 < 0.28) return P.sky;
+      if (q2 < 4 / 10) return P.azure;
+      if (q2 < 0.66) return P.body;
+      if (q2 < 0.84) return P.deep;
+      return P.ink;
+    });
+
+    /* specular cluster on the lit shoulder near the forward tip */
+    (function () {
+      var hp = wide ? 0.80 : 0.76, b2 = slashProfile(hp, wide);
+      var uh = H * b2 * 0.82, dd = d0 + spanD * hp, oo = -H * 0.16 * smooth(0.06, 0.72, hp) - uh * 0.55;
+      var wx = fr.ox + fr.ux * dd + fr.nx * oo, wy = fr.oy + fr.uy * dd + fr.ny * oo;
+      if (!vis(life, Math.floor(wx / G) * G, Math.floor(wy / G) * G)) return;
+      block(ctx, wx, wy, low ? 1 : 2, P.white);
+      block(ctx, wx + G * 2, wy + G, 1, P.pale);
+    })();
+
+    /* outer fangs: forward-pointing, staggered lengths, upper on the lit side */
+    paintTriLocal(ctx, fr, d0, spanD, H,
+      wide ? [0.70, -0.24] : [0.60, -0.19],
+      wide ? [0.985, -0.82] : [0.975, -0.72],
+      wide ? [0.86, -0.14] : [0.80, -0.11],
+      function (wt, pp, oy, x, y) {
+        if (!vis(life, x, y)) return '';
+        if (!low && wt[0] < 0.11) return P.cyan;
+        if (wt[0] < 0.24) return P.ice;
+        if (wt[2] < 0.12) return P.white;
+        return P.sky;
+      });
+    paintTriLocal(ctx, fr, d0, spanD, H,
+      wide ? [0.66, 0.24] : [0.66, 0.20],
+      wide ? [0.90, 0.78] : [0.90, 0.70],
+      wide ? [0.82, 0.14] : [0.82, 0.11],
+      function (wt, pp, oy, x, y) {
+        if (!vis(life, x, y)) return '';
+        if (!low && wt[0] < 0.06) return P.violet;
+        if (wt[0] < 0.24) return P.ink;
+        if (wt[1] < 0.10) return P.sky;
+        if (wt[1] < 0.30) return P.azure;
+        if (wt[2] < 0.14) return P.deep;
+        return P.body;
+      });
+
+    /* sparse drifting flecks anchored to the head, fixed ids */
+    (function () {
+      var n = low ? 2 : 7, i, h1, h2, h3, o, dd2, wx, wy, drift, sz;
+      var cols = [P.gold, P.ice, P.white, P.pink, P.sky];
+      for (i = 0; i < n; i++) {
+        h1 = hash(aid + i, 401); h2 = hash(aid + i, 409); h3 = hash(aid + i, 419);
+        drift = (26 + 90 * h2) * u;
+        o = ((i % 2) ? 1 : -1) * H * (0.56 + 0.46 * h3);
+        dd2 = d1 - (14 + 58 * h1) * (1 - 0.55 * u) + drift * 0.45;
+        wx = fr.ox + fr.ux * dd2 + fr.nx * o; wy = fr.oy + fr.uy * dd2 + fr.ny * o;
+        if (!vis(Math.max(life, 0.35), Math.floor(wx / G) * G, Math.floor(wy / G) * G)) continue;
+        sz = (i < 2) ? 2 : 1;
+        block(ctx, wx, wy, sz, cols[i % cols.length]);
+        if (!low && i % 3 === 0) block(ctx, wx + G, wy + G, 1, P.pale);
+      }
+    })();
+    ctx.restore();
+  }
+
+  /* ================================================================
+   * 2. WIND-KING WIND-BLADE (wind.line) — OPEN thin cutting wind band.
+   *    One curved band: narrow root, convex upper edge, concave lower edge, single long
+   *    point (last 30%, the farthest point). A cavity + a slit tear the middle open.
+   *    Two staggered outer fangs ride along the tangent, detached by a gap; a small silk
+   *    shaving folds (lit -> dark underside) above the rear. No closed fish body, no tail fin.
+   * ================================================================ */
+  function drawWindLash(ctx, fx, u, low) {
+    var fr = lineFrame(fx), L = fr.L, P = PW;
+    var w = num(fx.width, 115);
+    if (!(w > 2)) w = 115;
+    w = clamp(w, 20, 150);
+    var H = w * 0.5 * 0.60, aid = fx.actionId | 0;
+    u = clamp(num(u, 0), 0, 1);
+    if (u >= 0.988) return;
+    var reach = 0.30 + 0.70 * easeOut(clamp(u / 0.17, 0, 1));
+    var tailT = 0.88 * Math.pow(smooth(0.22, 0.95, u), 1.25);
+    var spanD = Math.max(4, L * (reach - tailT));
+    var d0 = tailT * L, d1 = reach * L;
+    var life = 1 - smooth(0.88, 0.99, u);
+    var late = smooth(0.50, 0.90, u);
+    function ccB(pp) { return H * 0.50 * Math.sin(pp * PI * 1.22) * (0.25 + 0.75 * pp); }
+    function ttB(pp) {
+      var t;
+      if (pp < 0.10) t = 0.055 + 0.155 * smooth(0, 0.10, pp);
+      else if (pp < 0.40) t = 0.21 + 0.09 * smooth(0.10, 0.40, pp);
+      else if (pp < 0.58) t = 0.30 - 0.08 * smooth(0.40, 0.58, pp);
+      else if (pp < 0.70) t = 0.22 - 0.03 * smooth(0.58, 0.70, pp);
+      else t = 0.19 * Math.pow(1 - smooth(0.70, 1.0, pp), 1.05);
+      return t;
+    }
+    ctx.save(); resetCtx(ctx);
+    groundPatch(ctx, fr.ox, fr.oy + 2, 16, 3, P.rim, P.ink, life * (1 - smooth(0.25, 0.7, u)), low);
+
+    /* --- toast-thin silk shaving above the rear, flips at its midpoint (normal only) --- */
+    if (!low) {
+      paintLine(ctx, fr, d0 + spanD * 0.14, d0 + spanD * 0.52, -H * 2.0, H * 2.0, function (d, off, x, y) {
+        if (!vis(life, x, y)) return '';
+        var pp = (d - d0) / spanD;
+        if (pp < 0.14 || pp > 0.52) return '';
+        var q = (pp - 0.14) / 0.38;
+        var env = Math.pow(Math.sin(PI * Math.pow(clamp(q, 0.001, 0.999), 0.78)), 0.75);
+        if (env <= 0.03) return '';
+        var gapK = 0.10 + 0.30 * q - 0.30 * smooth(0.55, 0.90, q);
+        var ctr = ccB(pp) - H * ttB(pp) - H * gapK;
+        var hs = H * 0.070 * env;
+        var ss = off - ctr;
+        if (Math.abs(ss) > hs) return '';
+        var t = ss / hs;
+        if (q < 0.50) {
+          if (t < -0.32) return P.rim;
+          if (t < 0.15) return P.pale;
+          if (t < 0.62) return P.light;
+          return P.teal;
+        }
+        if (t > 0.55) return P.teal;
+        if (t > 0.10) return P.body;
+        if (t > -0.35) return P.deep;
+        return P.ink;
+      });
+    }
+
+    /* --- main open band --- */
+    paintLine(ctx, fr, d0 - G, d1 + G, -H * 2.2, H * 2.2, function (d, off, x, y) {
+      var pp = (d - d0) / spanD;
+      if (pp < 0 || pp > 1) return '';
+      if (!vis(life, x, y)) return '';
+      var thinK = 1 - (0.48 * late) * (1 - smooth(0.08, 0.34, pp));
+      var half = H * ttB(pp) * thinK;
+      var cc = ccB(pp);
+      if (half < 1.0) { if (pp < 0.9 && Math.abs(off - cc) <= 1.4) return P.pale; return ''; }
+      var sc = off - cc;
+      /* open middle: an elliptical cavity + a diagonal slit from the lower edge */
+      var cav = (pp - 0.505) / 0.040;
+      var cavY = sc / (half * 0.66);
+      if (cav * cav + cavY * cavY < 1) return '';
+      if (pp > 0.365 && pp < 0.398 && sc > half * 0.05 + (pp - 0.365) * half * 2.2) return '';
+      if (pp > 0.648 && pp < 0.668 && sc < -half * 0.15) return '';
+      if (Math.abs(sc) > half) return '';
+      var coreC = -0.12 * half;
+      var coreH = Math.max(1.3, half * 0.20 * (0.65 + 0.35 * Math.sin(PI * clamp((pp - 0.04) / 0.9, 0, 1))));
+      if (pp > 0.86) coreH *= 1 - 0.8 * smooth(0.86, 1.0, pp);
+      coreH = Math.max(1.3, coreH);
+      var hot = pp > 0.44;
+      if (Math.abs(sc - coreC) <= coreH) return hot ? P.white : P.pale;
+      if (Math.abs(sc - coreC) <= coreH * 1.6) return P.pale;
+      if (sc < coreC) {
+        var uq = (coreC - sc) / (half + coreC);
+        if (low) {
+          if (uq < 0.42) return P.sky;
+          if (uq < 0.80) return P.azure;
+          if (uq < 0.94) return P.deep;
+          return P.ink;
+        }
+        if (uq < 0.18) return P.ice;
+        if (uq < 0.44) return P.sky;
+        if (uq < 0.68) return P.azure;
+        if (uq < 0.85) return P.blue;
+        if (uq < 0.95) return P.deep;
+        if (uq >= 0.95 && ((pp > 0.18 && pp < 0.24) || (pp > 0.56 && pp < 0.62))) return P.cyan;
+        return P.ink;
+      }
+      var q = (sc - coreC) / (half - coreC);
+      var wf = 0.48 + 0.10 * Math.sin(pp * PI * 1.3);
+      if (low) {
+        if (q < 0.40) return P.sky;
+        if (q < 0.64) return P.azure;
+        if (q < wf + 0.04) return P.body;
+        return P.ink;
+      }
+      if (q < 0.18) return P.sky;
+      if (q < 0.36) return P.azure;
+      if (q < 0.52) return P.body;
+      if (q > wf - 0.045 && q < wf + 0.02) return P.pink;
+      if (q > wf) return (q > wf + 0.08) ? P.ink : P.deep;
+      return P.deep;
+    });
+
+    /* --- two staggered outer fangs along the tangent, detached by a decaying gap --- */
+    function fangPass(side, pA, pB, gapK, thK, isLower) {
+      paintLine(ctx, fr, d0, d0 + spanD * pB, -H * 2.4, H * 2.4, function (d, off, x, y) {
+        if (!vis(life, x, y)) return '';
+        var pp = (d - d0) / spanD;
+        if (pp < pA || pp > pB) return '';
+        var q = (pp - pA) / (pB - pA);
+        var half = H * ttB(pp);
+        var ctr = ccB(pp) + side * (half + H * gapK * (1 - 0.88 * smooth(0.45, 0.98, q)) + 2);
+        var hs = H * thK * Math.pow(Math.sin(PI * Math.pow(clamp(q, 0.001, 0.999), 0.85)), 0.75) * (1 - 0.25 * q);
+        if (hs < 1.1) return '';
+        var ss = off - ctr;
+        if (Math.abs(ss) > hs) return '';
+        var t = ss / hs;
+        if (!isLower) {
+          if (t < -0.35) return low ? P.rim : P.cyan;
+          if (t < 0.15) return P.pale;
+          if (t < 0.62) return P.rim;
+          if (t < 0.88) return P.light;
+          return P.teal;
+        }
+        if (low) { if (t < -0.1) return P.light; if (t < 0.45) return P.teal; return P.deep; }
+        if (t < -0.42) return P.light;
+        if (t < -0.05) return P.teal;
+        if (t < 0.42) return P.body;
+        if (t < 0.78) return P.deep;
+        return P.ink;
+      });
+    }
+    fangPass(-1, 0.24, 0.88, 0.16, 0.105, false);   /* upper, shorter */
+    fangPass(1, 0.40, 0.955, 0.18, 0.095, true);   /* lower, longer; still ends before the main point */
+
+    /* --- specular 4px cluster on the upper bevel near the waist --- */
+    (function () {
+      var hp = 0.61, half2 = H * ttB(hp), dd = d0 + spanD * hp, oo = ccB(hp) - half2 * 0.55;
+      var wx = fr.ox + fr.ux * dd + fr.nx * oo, wy = fr.oy + fr.uy * dd + fr.ny * oo;
+      if (!vis(life, Math.floor(wx / G) * G, Math.floor(wy / G) * G)) return;
+      block(ctx, wx, wy, low ? 1 : 2, P.white);
+      block(ctx, wx + G * 2, wy + G, 1, P.pale);
+    })();
+
+    /* --- gold / cyan dust following the tip --- */
+    (function () {
+      var n = low ? 2 : 6, i, h1, h2, h3, o2, dd2, wx, wy, sz;
+      for (i = 0; i < n; i++) {
+        h1 = hash(aid + i, 431); h2 = hash(aid + i, 433); h3 = hash(aid + i, 439);
+        o2 = ((i % 2) ? 1 : -1) * H * (0.50 + 0.42 * h3) + 4 * Math.sin(u * 6 + i);
+        dd2 = d1 - (10 + 60 * h1) * (1 - 0.5 * u) + (24 + 80 * h2) * u * 0.5;
+        wx = fr.ox + fr.ux * dd2 + fr.nx * o2; wy = fr.oy + fr.uy * dd2 + fr.ny * o2;
+        if (!vis(Math.max(life, 0.3), Math.floor(wx / G) * G, Math.floor(wy / G) * G)) continue;
+        sz = (i < 2) ? 2 : 1;
+        block(ctx, wx, wy, sz, i % 3 === 0 ? P.gold : (i % 2 ? P.rim : P.pale));
+        if (!low && i === 0) block(ctx, wx + G, wy + G, 1, P.goldHi);
+      }
+    })();
+    ctx.restore();
+  }
+
+  /* ================================================================
+   * 3. RESIDUAL EXCALIBUR PATH — w29 thin ray over a long life (1.5s / 8s).
+   *    not a slash: a lingering gold-white rail with broken rune blocks that erodes.
+   * ================================================================ */
+  function drawResidual(ctx, fx, u, low) {
+    var fr = lineFrame(fx), L = fr.L, P = PG;
+    var w = num(fx.width, 29); if (!(w > 2)) w = 29; if (w > 48) w = 48;
+    var H = Math.max(3.5, w * 0.42), aid = fx.actionId | 0;
+    u = clamp(num(u, 0), 0, 1);
+    if (u >= 0.995) return;
+    var reach = 0.30 + 0.70 * easeOut(clamp(u / 0.07, 0, 1));
+    var life = 1 - smooth(0.70, 0.995, u);
+    ctx.save(); resetCtx(ctx);
+    paintLine(ctx, fr, 0, L * reach, -H * 1.9, H * 1.9, function (d, off, x, y) {
+      if (!vis(life, x, y)) return '';
+      var p = d / (L * reach);
+      if (p < 0 || p > 1) return '';
+      var prof = 0.55 + 0.45 * Math.sin(PI * clamp(p, 0, 1));
+      var hw = H * prof * (1 - 0.35 * smooth(0.85, 0.995, u));
+      var s = off + H * 0.10 * Math.sin(p * 22 + u * 12);
+      var ab = Math.abs(s);
+      if (ab > hw) return '';
+      if (ab <= Math.max(0.9, hw * 0.24)) return P.hot;
+      if (ab <= hw * 0.52) return P.white;
+      if (s > 0) {
+        if (ab > hw * 0.86) return P.bronze;
+        return P.gold;
+      }
+      if (ab > hw * 0.88) return low ? P.gold : P.orange;
+      return P.pale;
+    });
+    /* rune blocks riding the rail */
+    var nd = low ? 2 : 7, i, p, side, wx, wy, pp;
+    for (i = 0; i < nd; i++) {
+      pp = (0.08 + 0.84 * (i + 0.5) / nd + 0.02 * Math.sin(u * 5 + i)) * reach;
+      if (pp < 0.01 || pp > 0.99) continue;
+      side = (i % 2) ? 1 : -1;
+      wx = fr.ox + fr.ux * pp * L + fr.nx * side * H * 0.55;
+      wy = fr.oy + fr.uy * pp * L + fr.ny * side * H * 0.55;
+      if (!vis(life, Math.floor(wx / G) * G, Math.floor(wy / G) * G)) continue;
+      block(ctx, wx, wy, 1, i % 3 === 0 ? P.hot : P.pale);
+      if (i % 3 === 0) block(ctx, wx + G, wy, 1, P.pale);
+    }
+    /* wind wisp peeking under the rail (normal only) */
+    if (!low) {
+      paintLine(ctx, fr, 0, L * reach * 0.9, -H * 1.9, H * 1.9, function (d, off, x, y) {
+        if (!vis(life, x, y)) return '';
+        var p = d / (L * reach * 0.9);
+        if (p < 0.05 || p > 0.85) return '';
+        var ctr = H * 0.95 + 3 * Math.sin(p * 26 + u * 10);
+        var hs = 1.6 + 1.4 * Math.sin(PI * p);
+        var ss = off - ctr;
+        if (Math.abs(ss) > hs) return '';
+        return ss < 0 ? P.bluePale : (ss < 0.8 ? P.cyan : P.blue);
+      });
+    }
+    ctx.restore();
+  }
+
+  /* ================================================================
+   * 4. NP WINDUP — 0.40s telegraph along the REAL fx axis (L=842).
+   *    A compact gold seal at the feet, then 3–4 wind rails (2 in low) that crawl down
+   *    the full axis and compress into one far-end point: contracting broken rings +
+   *    axis filament + compression star at the hit point. No floating sword; the force
+   *    visibly travels from the foot to the release point across the whole line.
+   * ================================================================ */
+  function drawNpWindup(ctx, fx, u, low) {
+    var fr = lineFrame(fx), L = Math.max(160, fr.L);
+    var ang = fr.dirAng, s = sweepSign(fx), aid = fx.actionId | 0;
+    var ox = fr.ox, oy = fr.oy, cx = ox, cy = oy;
+    u = clamp(num(u, 0), 0, 1);
+    var life = 1 - smooth(0.94, 0.998, u);
+    var reachP = 0.22 + 0.78 * easeOut(clamp(u / 0.72, 0, 1));   /* rails crawl to the far end by u≈0.72 */
+    var inten = smooth(0.34, 0.88, u);
+    var endD = L * 0.985;
+    var ex = ox + fr.ux * endD, ey = oy + fr.uy * endD;
+    ctx.save(); resetCtx(ctx);
+    if (life > 0.004) {
+      /* --- 1) ground seal at the caster's feet (source) --- */
+      var rot = s * (0.25 + u * 1.7);
+      paintGrid(ctx, cx - 68, cy - 34, cx + 68, cy + 34, function (X, Y, x, y) {
+        if (!vis(life, x, y)) return '';
+        var dx = X - cx, dy = (Y - cy) / 0.42;
+        var r = Math.sqrt(dx * dx + dy * dy), a = Math.atan2(dy, dx);
+        if (r > 62 || r < 12) return '';
+        var seg = frac(angNorm(a - rot) / TAU * 4);
+        if (r >= 51 && r <= 57) {
+          if (seg < 0.12) return '';
+          if (r > 55.2) return PG.pale;
+          if (r > 52.6) return PG.bright;
+          return PG.bronze;
+        }
+        if (r >= 34 && r <= 37.4) {
+          var seg3 = frac(angNorm(a - rot * 1.4) / TAU * 3);
+          if (seg3 < 0.16) return '';
+          return r < 35.6 ? PG.bright : PG.gold;
+        }
+        if (r > 38 && r < 50) {
+          for (var k = 0; k < 6; k++) {
+            var sa = rot + k * TAU / 6;
+            if (Math.abs(Math.sin(a - sa)) * r < 2.0) return (k % 2) ? PG.pale : PG.bright;
+          }
+        }
+        var dm = Math.abs(dx) + Math.abs(dy) * 2;
+        if (dm < 9) return dm < 3.5 ? PG.pale : (dm < 6 ? PG.bright : PG.gold);
+        return '';
+      });
+
+      /* --- 2) 3–4 wind rails running along the real fx axis toward the far point --- */
+      var arms = low ? 2 : 4, HSPREAD = 116;
+      const root=Math.min(80,endD*reachP*.28);
+      paintLine(ctx, fr, 0, endD, -HSPREAD, HSPREAD, function (d, off, x, y) {
+        if (!vis(life, x, y)) return '';
+        var pp = d / endD;
+        if (pp < 0 || pp > reachP || pp > 1) return '';
+        for (var k = 0; k < arms; k++) {
+          var side = (k % 2) ? 1 : -1;
+          var ph = k * 1.37 + aid * 0.11;
+          var spread0 = 24 + 34 * hash(aid + k, 17) + (k >> 1) * 16;
+          var env = Math.pow(1 - pp, 1.20) * spread0 + 9.0 * Math.sin(pp * PI * 2.4 + ph) * Math.pow(1 - pp, 0.9);
+          var ctr = side * env;
+          var hwid = 3.4 + 3.2 * Math.sin(PI * Math.min(1, pp * 1.08)) - 0.9 * pp;
+          var dd = off - ctr;
+          if (Math.abs(dd) > hwid) continue;
+          ctx.globalAlpha=smooth(0,root,d);
+          var t = dd / hwid;
+          var pen = triBump(pp, 0.44 + 0.05 * (k % 2), 0.13) * 0.52;
+          if (low) {
+            if (Math.abs(t) < 0.18 && pp < 0.955) return t < 0 ? PW.pale : PW.rim;
+            if (t < -0.18) return PW.rim;
+            if (t < 0.42) return PW.light;
+            if (t < 0.78) return PW.teal;
+            return PW.deep;
+          }
+          if (pen > 0.04 && t > 0.52 - pen) {
+            if (t > 0.66 - pen && t < 0.74 - pen) return PW.pink;
+            return t > 0.74 - pen ? PW.ink : PW.deep;
+          }
+          if (Math.abs(t) < 0.13 && pp < 0.965) return pp > 0.58 ? PW.white : PW.pale;
+          if (t < -0.58) return PW.pale;
+          if (t < -0.20) return PW.rim;
+          if (t < 0.18) return PW.light;
+          if (t < 0.50) return PW.teal;
+          if (t < 0.78) return PW.body;
+          return PW.deep;
+        }
+        return '';
+      });
+
+      ctx.globalAlpha=1;
+      /* --- 2b) axis filament: 2px bright line from 40% to the far point, growing with reach --- */
+      paintLine(ctx, fr, endD * 0.40, endD * 0.988, -2.2, 2.2, function (d, off, x, y) {
+        if (!vis(life, x, y)) return '';
+        var pp = d / endD;
+        if (pp > reachP) return '';
+        ctx.globalAlpha=smooth(0,42,d-endD*.40);
+        if (pp > reachP - 0.012) return PG.hot;
+        if (Math.abs(off) <= 1.0) return pp > 0.82 ? PG.pale : PW.pale;
+        return PW.rim;
+      });
+
+      ctx.globalAlpha=1;
+      /* --- 3) contracting broken rings + inward flecks around the far point --- */
+      var rr = 44 * (1 - 0.72 * easeOut(clamp(u / 0.9, 0, 1))) + 4;
+      var nring = low ? 1 : 2;
+      paintPolar(ctx, ex, ey, 56, function (r, a, dx, dy, X, Y, x, y) {
+        if (!vis(life, x, y)) return '';
+        for (var q = 0; q < nring; q++) {
+          var Rq = rr * (1 - 0.40 * q);
+          var th = 2.0 + 0.9 * q;
+          if (Math.abs(r - Rq) <= th) {
+            var f = frac(angNorm(a - (s * u * 2.4 + q * 1.1)) / TAU * (3 + q));
+            if (f < 0.20) continue;
+            return r < Rq ? PW.pale : PW.teal;
+          }
+        }
+        return '';
+      });
+      (function () {
+        var nf = low ? 2 : 5, fi, h1, h2, fa, rd, fwx, fwy;
+        for (fi = 0; fi < nf; fi++) {
+          h1 = hash(aid + fi, 71); h2 = hash(aid + fi, 73);
+          fa = h1 * TAU + u * 1.2;
+          rd = 54 * (1 - frac(u * 1.5 + h2));
+          if (rd < 7) continue;
+          fwx = ex + Math.cos(fa) * rd; fwy = ey + Math.sin(fa) * rd;
+          if (!vis(life, Math.floor(fwx / G) * G, Math.floor(fwy / G) * G)) continue;
+          block(ctx, fwx, fwy, 1, fi % 2 ? PG.pale : PW.pale);
+        }
+      })();
+
+      /* --- 4) compression star at the far point (grows to the hit beat) --- */
+      pixStar(ctx, ex, ey, (low ? 5 : 7) + 12 * inten, ang, PG.hot, PG.white, PG.pale, inten > 0.5 ? PG.bright : '');
+      if (inten > 0.55) { block(ctx, ex + 7, ey + 6, 1, PG.white); block(ctx, ex - 8, ey + 4, 1, PG.pale); }
+    }
+    ctx.restore();
+    /* nameplate stays across the charge (text kept, no floating sword) */
+    drawNpPlate(ctx, NP_SPEC, smooth(0.06, 0.22, u), low);
+  }
+
+  /* ================================================================
+   * 5. NP BEAM (artoria.light.beamNp) — thin-root white-gold stream built from 6 staggered
+   *    satin plates: thin root -> eccentric bulge -> deep waist -> front shoulder -> long
+   *    concave spear tip (34%). Plates overlap laterally (±0.05–0.11 He) with a dark wedge
+   *    pressed diagonally between them; white heat lives on the top edge only at bulge &
+   *    front; blue back wind peeks under the waist; one torn satin sheet curls above;
+   *    two swept spikes at the front shoulder.
+   * ================================================================ */
+  var BEAM_STREAM = [[0, 0.12], [0.05, 0.40], [0.15, 1.0], [0.25, 0.92], [0.34, 0.60], [0.44, 0.30], [0.52, 0.34], [0.60, 0.62], [0.66, 1.02]];
+  function beamMainW(pp) {
+    if (pp < 0) return 0; if (pp > 1) return 0;
+    if (pp <= 0.66) return polyKnots(pp, BEAM_STREAM);
+    var g = (pp - 0.66) / 0.34;
+    return 1.02 * Math.pow(1 - g, 1.50);   /* concave long spear point = 34% of stream */
+  }
+  function drawBeamNp(ctx, fx, u, low) {
+    var fr = lineFrame(fx), L = fr.L, P = PG;
+    var wIn = num(fx.width, 231); if (!(wIn > 100)) wIn = 231;
+    var w = clamp(wIn * 0.48, 84, 186);          /* drawn mass; hit width untouched */
+    var H = w * 0.5, aid = fx.actionId | 0, s = sweepSign(fx);
+    u = clamp(num(u, 0), 0, 1);
+    if (u >= 0.992) { drawNpPlate(ctx, NP_SPEC, 0, low); return; }
+    ctx.save(); resetCtx(ctx);
+    var headT = 0.30 + 0.70 * easeOut(clamp(u / 0.12, 0, 1));
+    var collapse = smooth(0.60, 0.975, u);
+    var tailT = 0.95 * Math.pow(collapse, 1.5);
+    if (tailT > headT - 0.05) tailT = headT - 0.05;
+    var d0 = tailT * L, d1 = headT * L, spanD = Math.max(8, d1 - d0);
+    var grow = 0.78 + 0.22 * easeOut(clamp(u / 0.09, 0, 1));
+    var widthK = grow * (1 - 0.30 * smooth(0.72, 0.97, u));
+    var life = 1 - smooth(0.86, 0.992, u);
+    var He = H * widthK * (low ? 0.94 : 1);
+    function hwA(pp) { return He * beamMainW(pp); }
+    function ccA(pp) {
+      return -He * 0.16 * triBump(pp, 0.20, 0.13) + He * 0.05 * Math.sin(pp * 6.4 + 0.6) * smooth(0.04, 0.22, pp);
+    }
+    var SEG = [[0.00, 0.20, 0.09], [0.15, 0.36, -0.08], [0.31, 0.52, 0.11], [0.47, 0.68, -0.07], [0.63, 0.84, 0.09], [0.78, 1.00, -0.05]];
+
+    groundPatch(ctx, fr.ox, fr.oy + 3, 30, 4, P.pale, P.bronze, life * (1 - smooth(0.25, 0.7, u)), low);
+
+    /* 1) blue-white back-wind ribbon under the waist (lower edge), drawn first */
+    paintLine(ctx, fr, d0, d0 + spanD * 0.76, -He * 2.3, He * 2.3, function (d, off, x, y) {
+      if (!vis(life, x, y)) return '';
+      var pp = (d - d0) / spanD;
+      if (pp < 0.18 || pp > 0.76) return '';
+      var hw = hwA(pp), cc = ccA(pp);
+      var q = (pp - 0.18) / 0.58, env = Math.sin(PI * q);
+      var ctr = cc + hw * (1.0 + 0.08 * q * q) + He * 0.09 + 5 * Math.sin(q * 6.0 + 0.4);
+      var hs = He * 0.080 * env + 1.1;
+      if (Math.abs(off - ctr) > hs) return '';
+      var t = (off - ctr) / hs;
+      if (t < -0.35) return P.cyan;
+      if (t < 0.22) return P.pale;
+      if (t < 0.70) return P.bluePale;
+      return P.blue;
+    });
+
+    /* 2) six staggered satin plates, painted tail -> head (later plates overlap earlier ones) */
+    for (var si = 0; si < SEG.length; si++) {
+      (function (si, pA, pB, offK) {
+        paintLine(ctx, fr, d0 + spanD * pA, d0 + spanD * pB, -He * 2.1, He * 2.1, function (d, off, x, y) {
+          if (!vis(life, x, y)) return '';
+          var pp = (d - d0) / spanD;
+          if (pp < pA || pp > pB) return '';
+          var hw0 = hwA(pp), cc = ccA(pp);
+          if (hw0 < 1.0) { if (pp < 0.975 && Math.abs(off - cc) <= 1.2) return P.pale; return ''; }
+          var sf = (pp - pA) / (pB - pA);
+          var shift = He * offK * (0.45 + 0.55 * smooth(0, 0.25, sf));
+          var hw = hw0 * (0.94 + ((si % 2) ? 0.05 : -0.05));
+          if (sf > 0.92) hw *= 1 - 0.18 * smooth(0.92, 1, sf);
+          var tt = (off - cc - shift) / hw;
+          if (Math.abs(tt) > 1) return '';
+          var hot = (pp < 0.34 || pp > 0.60);
+          /* top edge: local white-heat strip; upper face in 3 gold steps */
+          if (tt < -0.80) return hot ? P.hot : P.pale;
+          if (tt < -0.62) return hot ? P.white : P.pale;
+          if (tt < -0.40) return P.bright;
+          if (tt < -0.16) return P.gold;
+          /* lower face: ink wedge pressed in between the plates (edge runs diagonally in sf) */
+          var edge = 0.02 + 0.42 * sf + (si % 2 ? 0.06 : -0.04);
+          if (tt > edge) return (tt > edge + 0.10) ? P.ink : P.deep;
+          /* dark seam where this plate starts (previous plate's shadow) */
+          if (sf < 0.055 && tt > -0.50) return P.deep;
+          if (!low && pp > 0.60 && si >= 3 && tt > edge - 0.065 && tt < edge - 0.010) return P.pink;
+          if (tt < 0.16) return P.bright;
+          if (tt < 0.38) return P.gold;
+          return P.bronze;
+        });
+      })(si, SEG[si][0], SEG[si][1], SEG[si][2]);
+    }
+
+    /* 3) torn satin sheet above (tear gap at q 0.42–0.50, tip curls back to the stream) */
+    paintLine(ctx, fr, d0 + spanD * 0.06, d0 + spanD * 0.58, -He * 2.3, He * 2.3, function (d, off, x, y) {
+      if (!vis(life, x, y)) return '';
+      var pp = (d - d0) / spanD;
+      if (pp < 0.06 || pp > 0.58) return '';
+      var q = (pp - 0.06) / 0.52;
+      if (q > 0.42 && q < 0.50) return '';
+      var env = Math.pow(Math.sin(PI * Math.pow(clamp(q, 0.001, 0.999), 0.80)), 0.75);
+      if (env <= 0.02) return '';
+      var curlS = Math.max(0, q - 0.82) * Math.max(0, q - 0.82) * 2.8;
+      var ctr = ccA(pp) - (hwA(pp) * 1.00 + He * (0.10 + 0.30 * q + 0.10 * q * q) + He * 0.12 * Math.sin(q * 6.6 + 0.8) - He * curlS);
+      var hb = He * 0.17 * env * (0.8 + 0.2 * Math.sin(q * 9 + 2)) * (1 - 0.35 * smooth(0.86, 1, q));
+      var ss = off - ctr;
+      if (Math.abs(ss) > hb) return '';
+      var t = ss / hb;
+      if (t < -0.62) return low ? P.pale : P.cyan;
+      if (t < -0.20) return P.pale;
+      if (t < 0.24) return P.bright;
+      if (t < 0.58) return P.gold;
+      if (t < 0.82) return P.bronze;
+      if (t < 0.92) return low ? P.deep : P.pink;
+      return P.deep;
+    });
+
+    /* 4) blue-white wind arc behind the origin */
+    if (u < 0.80) {
+      var wl = 1 - smooth(0.42, 0.80, u);
+      paintPolar(ctx, fr.ox, fr.oy, 50, function (r, a, dx, dy, X, Y, x, y) {
+        if (!vis(wl, x, y)) return '';
+        var f = angNorm(s * (a - (fr.dirAng - 1.72))) / 3.1;
+        if (f > 1) return '';
+        var Rc = 33 + 9 * Math.sin(f * PI) + 5 * f;
+        var hw2 = 3.5 + 2.5 * Math.sin(f * PI);
+        var dd = r - Rc;
+        if (Math.abs(dd) > hw2) return '';
+        var t = dd / hw2;
+        if (t < -0.35) return P.bluePale;
+        if (t < 0.20) return P.cyan;
+        if (t < 0.72) return P.blue;
+        return P.blueInk;
+      });
+    }
+
+    /* 5) two swept spikes at the front shoulder (kept) */
+    paintTriLocal(ctx, fr, d0, spanD, He, [0.76, -0.58], [0.59, -1.50], [0.67, -0.28],
+      function (wt, pp, oy, x, y) {
+        if (!vis(life, x, y)) return '';
+        if (wt[0] < 0.10) return low ? P.pale : P.cyan;
+        if (wt[2] < 0.13) return P.white;
+        if (wt[1] < 0.14) return P.pale;
+        return P.bright;
+      });
+    paintTriLocal(ctx, fr, d0, spanD, He, [0.76, 0.60], [0.60, 1.42], [0.67, 0.28],
+      function (wt, pp, oy, x, y) {
+        if (!vis(life, x, y)) return '';
+        if (!low && wt[0] < 0.07) return P.pink;
+        if (wt[0] < 0.22) return P.ink;
+        if (wt[1] < 0.14) return P.pale;
+        if (wt[1] < 0.34) return P.bright;
+        if (wt[2] < 0.15) return P.deep;
+        return P.gold;
+      });
+
+    /* 6) specular pixel clusters on the lit shoulders (bulge, waist plate, front plate) */
+    (function () {
+      var hs = [0.15, 0.38, 0.68], i, hpp, hw, wxx, wyy;
+      for (i = 0; i < hs.length; i++) {
+        if (low && i === 1) continue;
+        hpp = hs[i]; hw = hwA(hpp);
+        wxx = fr.ox + fr.ux * (d0 + spanD * hpp) + fr.nx * (ccA(hpp) - hw * 0.50);
+        wyy = fr.oy + fr.uy * (d0 + spanD * hpp) + fr.ny * (ccA(hpp) - hw * 0.50);
+        if (!vis(life, Math.floor(wxx / G) * G, Math.floor(wyy / G) * G)) continue;
+        block(ctx, wxx, wyy, low ? 1 : 2, P.white);
+        block(ctx, wxx + G * 2, wyy + G, 1, P.pale);
+      }
+    })();
+
+    if (u < 0.34) {
+      var fk = (1 - smooth(0.05, 0.34, u)) * life;
+      if (fk > 0.02) {
+        pixStar(ctx, fr.ox, fr.oy, (low ? 7 : 10) + 8 * easeOut(clamp(u / 0.2, 0, 1)), fr.dirAng, P.hot, P.white, P.pale, fk > 0.4 ? P.bright : '');
+      }
+    }
+    (function () {
+      var hwx = fr.ox + fr.ux * d1, hwy = fr.oy + fr.uy * d1;
+      var hk = 1 - 152 / 1000 * smooth(0.25, 0.8, u);
+      pixStar(ctx, hwx, hwy, (low ? 4 : 6) + 3 * hk, fr.dirAng, P.hot, P.white, P.pale, '');
+    })();
+    (function () {
+      var ne = low ? 2 : 8, ei, h1, h2, h3, pp2, off2, prog, dd3, wx, wy, elife;
+      elife = 1 - smooth(0.88, 0.995, u);
+      prog = smooth(0.10, 0.95, u);
+      for (ei = 0; ei < ne; ei++) {
+        if (u < 0.06) continue;
+        h1 = hash(aid + ei, 601); h2 = hash(aid + ei, 607); h3 = hash(aid + ei, 613);
+        pp2 = clamp(0.14 + 0.80 * h1 + (0.12 + 0.16 * h2) * prog, 0.05, 1.06);
+        off2 = (h3 - 0.5) * 2.9 * He;
+        if (ei % 3 === 0) off2 -= He * (0.7 + 0.5 * prog);
+        dd3 = d0 + pp2 * spanD;
+        wx = fr.ox + fr.ux * dd3 + fr.nx * off2; wy = fr.oy + fr.uy * dd3 + fr.ny * off2;
+        if (!vis(elife, Math.floor(wx / G) * G, Math.floor(wy / G) * G)) continue;
+        block(ctx, wx, wy, ei < 2 ? 2 : 1, ei % 4 === 0 ? P.pink : (ei % 3 === 0 ? P.pale : (ei % 2 ? P.white : P.bright)));
+      }
+    })();
+    ctx.restore();
+    drawNpPlate(ctx, NP_SPEC, smooth(0.05, 0.20, u) * (1 - smooth(0.80, 0.94, u)), low);
+  }
+
+  /* ================================================================
+   * 6. FAN TAU — full-circle blue-white blade sweep (r 125..247, 0.28s)
+   *    A3-style volume: needle-thin tail -> thick eccentric belly -> heavy curved blade
+   *    head with a forward fang tip; lit outer bevel, inner dark mass cut by ink wedge
+   *    folds, white core only in the loaded forward half; keeps a 10% head gap.
+   * ================================================================ */
+  var TAU_THICK = [[0, 0.08], [0.20, 0.34], [0.45, 0.68], [0.66, 0.92], [0.84, 1.02], [0.93, 1.22], [1.0, 1.10]];
+  function drawFanTau(ctx, fx, u, low) {
+    var R0 = num(fx.radius, 177); if (!(R0 > 20)) R0 = 177;
+    var arc = num(fx.arc, TAU); if (!(arc > 3.0)) arc = TAU; if (arc > TAU) arc = TAU;
+    var ang = angleOf(fx), s = sweepSign(fx), aid = fx.actionId | 0, P = PL;
+    u = clamp(num(u, 0), 0, 1);
+    if (u >= 0.992) return;
+    var headF = 0.42 + 0.48 * easeOut(clamp(u / 0.24, 0, 1));
+    var tailF = 0.80 * Math.pow(smooth(0.16, 0.95, u), 1.25);
+    if (tailF > headF - 0.05) tailF = headF - 0.05;
+    var spanF = headF - tailF;
+    var life = 1 - smooth(0.90, 0.995, u);
+    var cx = num(fx.x, 0), cy = num(fx.y, 0);
+    var aBase = ang - s * PI, Rmax = R0 - 3;
+    var Wmax = 0.30 * R0 * (0.55 + 0.45 * Math.min(1, spanF / 0.8 + 0.25));
+    var tipF = 0.065;                              /* forward head fang in f units */
+    ctx.save(); resetCtx(ctx);
+    groundPatch(ctx, cx, cy + 2, 30, 4, P.ice, P.deep, life * (1 - smooth(0.45, 0.9, u)), low);
+    paintPolar(ctx, cx, cy, R0 + 4, function (r, a, dx, dy, X, Y, x, y) {
+      if (!vis(life, x, y)) return '';
+      var f = angNorm(s * (a - aBase)) / arc;
+      /* ---- forward fang of the blade head (beyond headF along the sweep) ---- */
+      if (f > headF && f <= headF + tipF) {
+        var g = (f - headF) / tipF;
+        var T1 = Wmax * 1.10;
+        var ctrT = (Rmax - 0.50 * T1) - R0 * 0.05 * g;
+        var halfT = 0.50 * T1 * Math.pow(1 - g, 0.85);
+        var ddT = r - ctrT;
+        if (Math.abs(ddT) > halfT) return '';
+        if (Math.abs(ddT) <= halfT * 0.24) return g < 0.62 ? P.white : P.pale;
+        if (ddT < -halfT * 0.62) return P.sky;
+        if (ddT > halfT * 0.62) return P.deep;
+        return P.pale;
+      }
+      if (f < tailF || f > headF) return '';
+      var q = (f - tailF) / spanF;
+      var Ro = Rmax - 0.20 * R0 * Math.pow(1 - q, 1.6) + 1.8 * Math.sin(f * 23 + 1.3) * (0.25 + 0.75 * q);
+      if (Ro > R0 - 2) Ro = R0 - 2;
+      var T = Wmax * polyKnots(clamp(q, 0, 1), TAU_THICK);
+      var tr = (Ro - r) / T;
+      /* short detached inner feather beside the tail (layered thin face) */
+      if (q > 0.16 && q < 0.42) {
+        var fw = Math.sin(PI * (q - 0.16) / 0.26);
+        var fR = Ro - T - 2 - 7 * fw;
+        if (Math.abs(r - fR) <= 2.3 * fw + 0.7) return Math.abs(r - fR) <= 0.9 ? P.body : P.deep;
+      }
+      if (tr < 0 || tr > 1) return '';
+      var tc = 0.34 + 0.08 * Math.sin(q * 4.6 + 0.5);
+      var coreR = Ro - tc * T;
+      var corePx = Math.max(2.0, T * 0.070 * (0.40 + 0.60 * Math.sin(PI * clamp(q, 0, 1))));
+      if (q > 0.94) corePx *= 1 - 0.45 * smooth(0.94, 1, q);
+      var whiteK = q > 0.30;                        /* white only in the loaded forward body */
+      if (Math.abs(r - coreR) <= corePx) return whiteK ? P.white : P.pale;
+      if (Math.abs(r - coreR) <= corePx * 1.5) return P.pale;
+      if (tr < tc) {
+        var uq = (tc - tr) / tc;
+        if (low) {
+          if (uq < 0.50) return P.sky;
+          if (uq < 0.84) return P.azure;
+          return P.deep;
+        }
+        if (uq < 0.18) return P.pale;
+        if (uq < 0.46) return P.sky;
+        if (uq < 0.72) return P.azure;
+        if (uq < 0.90) return P.body;
+        if (uq > 0.955 && ((q > 0.50 && q < 0.60) || q > 0.90)) return P.cyan;
+        return P.deep;
+      }
+      var uq2 = (tr - tc) / (1 - tc);
+      var pen = Math.max(triBump(q, 0.36, 0.13) * 0.66, triBump(q, 0.62, 0.09) * 0.58, triBump(q, 0.86, 0.06) * 0.46) * (low ? 0.85 : 1);
+      if (pen > 0.04) {
+        var ed = 1 - pen;
+        if (!low && uq2 > ed - 0.09 && uq2 < ed - 0.02) return q > 0.5 ? P.violet : P.pink;
+        if (uq2 > ed) return (uq2 > ed + 0.07) ? P.ink : P.deep;
+      }
+      if (low) {
+        if (uq2 < 0.42) return P.azure;
+        if (uq2 < 0.78) return P.body;
+        return P.deep;
+      }
+      if (uq2 < 0.14) return P.pale;
+      if (uq2 < 0.34) return P.sky;
+      if (uq2 < 0.56) return P.azure;
+      if (uq2 < 0.76) return P.body;
+      return P.deep;
+    });
+    /* head sparkle near the loaded blade head */
+    var ha = aBase + s * arc * (headF + tipF * 0.5);
+    var hr = Rmax - 0.5 * Wmax * 1.10 - 2;
+    var hx = cx + Math.cos(ha) * hr, hy = cy + Math.sin(ha) * hr;
+    var hk = 1 - smooth(0, 0.2, u);
+    pixStar(ctx, hx, hy, (low ? 4 : 6) + 3 * hk, 0.3, P.white, P.pale, P.ice, '');
+    /* tangential flecks riding the sweep, fixed ids */
+    (function () {
+      var n = low ? 2 : 6, i, h1, h2, h3, q, f, a, rr, wx, wy, col, sz;
+      for (i = 0; i < n; i++) {
+        h1 = hash(aid + i, 211); h2 = hash(aid + i, 223); h3 = hash(aid + i, 227);
+        q = clamp(0.30 + 0.62 * h1 + 0.24 * u, 0, 1);
+        f = tailF + spanF * q; a = aBase + s * arc * f + s * (0.02 + 0.045 * h3) * u;
+        rr = (Rmax - 0.20 * R0 * Math.pow(1 - q, 1.6)) + ((h2 - 0.35) * 0.10 * R0) + (5 + 7 * h3) * u * 0.5;
+        if (rr > R0 - 1) rr = R0 - 1;
+        wx = cx + Math.cos(a) * rr; wy = cy + Math.sin(a) * rr;
+        if (!vis(life, Math.floor(wx / G) * G, Math.floor(wy / G) * G)) continue;
+        col = i % 4 === 0 ? P.gold : (i % 3 === 0 ? P.pink : (i % 2 ? P.ice : P.pale));
+        sz = i < 2 ? 2 : 1;
+        block(ctx, wx, wy, sz, col);
+        if (!low && i === 0) block(ctx, wx + G, wy, 1, P.pale);
+      }
+    })();
+    ctx.restore();
+  }
+
+  /* ================================================================
+   * 7. WIND FAN — 154.7° wind-king blade crescent (r 203, arc 2.7, sweep -1, 0.28s)
+   *    Lifted thin tail (forked shaving) -> heavy middle bulge whose face FLIPS to an ink
+   *    wedge -> pinched waist -> thin front blade -> single sharp tip. White core only in
+   *    bulge + front; dark wedge is large and local; no equal-width ribbon.
+   * ================================================================ */
+  var WF_THICK = [[0, 0.05], [0.10, 0.22], [0.20, 0.58], [0.34, 1.32], [0.45, 1.06], [0.54, 0.32], [0.64, 0.60], [0.76, 0.44], [0.88, 0.66], [0.96, 0.38], [1, 0.04]];
+  function drawWindFan(ctx, fx, u, low) {
+    var R0 = num(fx.radius, 203); if (!(R0 > 20)) R0 = 203;
+    var arc = num(fx.arc, 2.7); if (!(arc > 0.3)) arc = 2.7; if (arc > TAU) arc = TAU;
+    var ang = angleOf(fx), s = sweepSign(fx), aid = fx.actionId | 0, P = PW;
+    u = clamp(num(u, 0), 0, 1);
+    if (u >= 0.992) return;
+    var headF = 0.46 + 0.54 * easeOut(clamp(u / 0.24, 0, 1));
+    var tailF = 0.70 * Math.pow(smooth(0.14, 0.92, u), 1.25);
+    if (tailF > headF - 0.05) tailF = headF - 0.05;
+    var spanF = headF - tailF;
+    var life = 1 - smooth(0.88, 0.992, u);
+    var cx = num(fx.x, 0), cy = num(fx.y, 0);
+    var aBase = ang - s * arc * 0.5, Rmax = R0 - 3;
+    var Wmax = 0.255 * R0 * (0.6 + 0.4 * Math.min(1, spanF / 0.8 + 0.25));
+    ctx.save(); resetCtx(ctx);
+    groundPatch(ctx, cx, cy + 2, 34, 4, P.rim, P.ink, life * (1 - smooth(0.4, 0.88, u)), low);
+
+    paintPolar(ctx, cx, cy, R0 + 4, function (r, a, dx, dy, X, Y, x, y) {
+      if (!vis(life, x, y)) return '';
+      var f = angNorm(s * (a - aBase)) / arc;
+      if (f < tailF || f > headF) return '';
+      var q = (f - tailF) / spanF;
+      var Ro = Rmax - 0.18 * R0 * Math.pow(1 - q, 1.35) + 2.2 * Math.sin(f * 15 + u * 5 * s) * (0.4 + 0.6 * q);
+      if (Ro > R0 - 2) Ro = R0 - 2;
+      var T = Wmax * polyKnots(clamp(q, 0, 1), WF_THICK) * (1 + 0.06 * Math.sin(f * 17 + 1.1));
+
+      /* ---- forked tail shaving: a thin sliver lifted outward off the tail tip ---- */
+      if (q < 0.13 && !(low && q > 0.06)) {
+        var liftT = (0.13 - q) / 0.13;              /* 1 at the very tail, 0 at q=0.13 */
+        var ctrF = Ro + 3 + 20 * Math.pow(liftT, 1.15);
+        var hsF = Math.max(1.2, 3.4 + 4.2 * (1 - liftT)) * (1 - 0.35 * liftT);
+        var ddF = r - ctrF;
+        if (Math.abs(ddF) <= hsF) {
+          if (Math.abs(ddF) <= hsF * 0.34) return liftT > 0.55 ? P.rim : P.pale;
+          return ddF < 0 ? P.light : P.teal;
+        }
+      }
+
+      /* gossip-thin outer wind filaments (short windows) */
+      if (q > 0.45 && q < 0.60) {
+        var fr2 = Ro + 4 + 3 * Math.sin((q - 0.45) / 0.15 * PI);
+        if (Math.abs(r - fr2) <= 1.6) return P.rim;
+      }
+      var tr = (Ro - r) / T;
+      if (tr < 0 || tr > 1) return '';
+      var tc = 0.62 + 0.05 * Math.sin(q * 4.2 + 0.8);
+      var coreR = Ro - tc * T;
+      var corePx = Math.max(2.0, T * 0.0501 * (0.55 + 0.45 * Math.sin(PI * clamp(q, 0.33, 1))));
+      if (Math.abs(r - coreR) <= corePx) {
+        var whiteK = (q > 0.26 && q < 0.56) || q > 0.78;
+        return whiteK ? P.white : P.pale;
+      }
+      if (Math.abs(r - coreR) <= corePx * 1.55) return P.pale;
+      if (tr < tc) {
+        /* outer face: lit near the core, presses into a dark ink wedge at the middle bulge */
+        var uq = (tc - tr) / tc;
+        var pen = Math.max(triBump(q, 0.36, 0.13) * 0.74, triBump(q, 0.56, 0.075) * 0.56, triBump(q, 0.90, 0.06) * 0.46) * (low ? 0.85 : 1);
+        if (pen > 0.04) {
+          var ed = 1 - pen * 0.82;
+          if (!low && uq > ed - 0.085 && uq < ed - 0.015) return P.pink;
+          if (uq > ed) return (uq > ed + 0.075) ? P.ink : P.deep;
+        }
+        if (low) { if (uq < 0.40) return P.rim; if (uq < 0.78) return P.teal; return P.deep; }
+        if (uq < 0.16) return P.pale;
+        if (uq < 0.36) return P.rim;
+        if (uq < 0.58) return P.light;
+        if (uq < 0.78) return P.teal;
+        if (uq < 0.92) return P.body;
+        return P.deep;
+      }
+      var uq2 = (tr - tc) / (1 - tc);
+      if (low) { if (uq2 < 0.5) return P.light; if (uq2 < 0.84) return P.teal; return P.body; }
+      if (uq2 < 0.20) return P.pale;
+      if (uq2 < 0.46) return P.light;
+      if (uq2 < 0.70) return P.teal;
+      if (uq2 < 0.88) return P.body;
+      return P.deep;
+    });
+
+    /* head sparkle + gold/cyan flecks drifting off the sweep, fixed ids */
+    var ha = aBase + s * arc * headF;
+    var hx = cx + Math.cos(ha) * (Rmax - 0.05 * R0), hy = cy + Math.sin(ha) * (Rmax - 0.05 * R0);
+    pixStar(ctx, hx, hy, (low ? 4 : 6) + 2 * (1 - smooth(0, 0.22, u)), 0.25, P.white, P.pale, P.rim, '');
+    (function () {
+      var n = low ? 2 : 7, i, h1, h2, h3, q, f, a, rr, wx, wy, col, sz;
+      for (i = 0; i < n; i++) {
+        h1 = hash(aid + i, 211); h2 = hash(aid + i, 223); h3 = hash(aid + i, 227);
+        q = clamp(0.26 + 0.66 * h1 + 0.24 * u, 0, 1);
+        f = tailF + spanF * q; a = aBase + s * arc * f + s * (0.02 + 0.05 * h3) * u;
+        rr = (Rmax - 0.18 * R0 * Math.pow(1 - q, 1.35)) + ((h2 - 0.3) * 0.12 * R0) + (6 + 8 * h3) * u * 0.5;
+        if (rr > R0 - 1) rr = R0 - 1;
+        wx = cx + Math.cos(a) * rr; wy = cy + Math.sin(a) * rr;
+        if (!vis(life, Math.floor(wx / G) * G, Math.floor(wy / G) * G)) continue;
+        col = i % 3 === 0 ? P.gold : (i % 4 === 0 ? P.pink : (i % 2 ? P.rim : P.pale));
+        sz = i < 2 ? 2 : 1;
+        block(ctx, wx, wy, sz, col);
+        if (!low && i === 0) block(ctx, wx + G, wy, 1, P.goldHi);
+      }
+    })();
+    ctx.restore();
+  }
+
+  /* ================================================================
+   * 8. WIND RING — burst (r 158, 0.28s) or hold (wind area r 107, long life)
+   *    Three spiral arms grow out of the feet; each arm is a stepped pixel
+   *    ribbon with an ink underside, a bright core filament and one fold wedge.
+   * ================================================================ */
+  function drawWindRing(ctx, fx, u, low) {
+    var R0 = num(fx.radius, 158); if (!(R0 > 10)) R0 = 158;
+    var dur = num(fx.end, 0) - num(fx.start, 0);
+    var s = sweepSign(fx), aid = fx.actionId | 0, ang = angleOf(fx), P = PW;
+    u = clamp(num(u, 0), 0, 1);
+    if (u >= 0.992) return;
+    var hold = dur > 0.7;
+    var cx = num(fx.x, 0), cy = num(fx.y, 0);
+    var R = R0 * 0.94;
+    var life, rOut, arms = low ? 2 : 3, rIn = Math.max(10, R * 0.14), curl;
+    if (hold) {
+      life = smooth(0, 0.07, u) * (1 - smooth(0.84, 0.992, u));
+      rOut = R * (0.97 + 0.03 * Math.sin(u * 3.0));
+      curl = s * 2.3;
+    } else {
+      life = 1 - smooth(0.60, 0.985, u);
+      rOut = R * (0.30 + 0.70 * easeOut(clamp(u / 0.32, 0, 1)));
+      curl = s * 2.6;
+    }
+    ctx.save(); resetCtx(ctx);
+    groundPatch(ctx, cx, cy + 2, 34, 4, P.rim, P.deep, life * (hold ? 0.7 : (1 - smooth(0.4, 0.85, u))), low);
+    var spin = hold ? (u * 3.4 + hash(aid, 3) * 0.4) : (u * 1.2);
+    paintPolar(ctx, cx, cy, R + 6, function (r, a, dx, dy, X, Y, x, y) {
+      if (!vis(life, x, y)) return '';
+      if (r < rIn || r > rOut) return '';
+      var q = (r - rIn) / (rOut - rIn);
+      var k, a0, armAng, da, cross, hwid, uq, pen, ed;
+      for (k = 0; k < arms; k++) {
+        a0 = ang + k * TAU / arms + s * spin * (k % 2 ? 0.75 : 1) + (k === 1 ? 0.5 : 0) + (k === 2 ? 1.1 : 0);
+        armAng = a0 + curl * (r / R) * (0.72 + 0.28 * q);
+        da = wrapPi(a - armAng);
+        cross = s * da * r;
+        hwid = R * 0.080 * Math.pow(Math.sin(PI * clamp(q, 0.02, 0.98)), 0.55) * (0.55 + 0.45 * q);
+        if (k > 0) hwid *= 0.78;
+        hwid *= (hold ? 0.92 : 1) * (low ? 1.05 : 1);
+        hwid *= Math.sqrt(1 + Math.pow(r * curl / R * (0.72 + 0.40 * q), 2));   /* slant-corrected thickness */
+        if (Math.abs(cross) > hwid) continue;
+        uq = cross / hwid;
+        if (low) {
+          if (Math.abs(uq) < 0.14) return q > 0.06 ? P.pale : P.rim;
+          if (uq > 0) { if (uq < 0.55) return P.rim; if (uq < 0.86) return P.teal; return P.deep; }
+          if (uq > -0.55) return P.teal; if (uq > -0.84) return P.body; return P.ink;
+        }
+        pen = triBump(q, 0.55, 0.16) * 0.58;
+        if (pen > 0.05) {
+          ed = -0.72 + pen * 1.1;
+          if (uq < ed - 0.02) return (uq < ed - 0.09) ? P.ink : P.deep;
+          if (uq < ed + 0.075) return P.pink;
+        }
+        if (Math.abs(uq) < 0.085) return q > 0.06 ? (hold ? P.pale : P.white) : P.pale;
+        if (uq > 0) {
+          if (uq < 0.24) return P.pale; if (uq < 0.46) return P.rim; if (uq < 0.64) return P.light; if (uq < 0.80) return P.teal; if (uq < 0.93) return P.body; return P.deep;
+        }
+        if (uq > -0.26) return P.light; if (uq > -0.46) return P.teal; if (uq > -0.64) return P.body; if (uq > -0.82) return P.deep; return P.ink;
+      }
+      return '';
+    });
+    /* orbiting leaves / gold motes (fixed ids, rotating with the vortex) */
+    (function () {
+      var n = low ? 1 : (hold ? 5 : 4), i, h1, h2, ma, mr, wx, wy;
+      for (i = 0; i < n; i++) {
+        h1 = hash(aid + i, 31); h2 = hash(aid + i, 37);
+        ma = ang + s * (spin * 1.3 + i * TAU / (n + 1)) + 0.4 * h1;
+        mr = R * (0.28 + 0.52 * h2) * (hold ? 1 : (0.5 + 0.5 * rOut / R));
+        wx = cx + Math.cos(ma) * mr; wy = cy + Math.sin(ma) * mr * 0.62 - 6 - 10 * hold * smooth(0.1, 0.9, frac(u * 2 + h1));
+        if (!vis(life, Math.floor(wx / G) * G, Math.floor(wy / G) * G)) continue;
+        block(ctx, wx, wy, i === 0 ? 2 : 1, i % 3 === 0 ? P.gold : (i % 2 ? P.rim : P.pale));
+      }
+    })();
+    ctx.restore();
+  }
+
+  /* ================================================================
+   * 9. LIGHT RING — impact splash at the target (r 46, 0.28s)
+   *    Not a closed ring: one heavy crescent, a short counter arc, sharp
+   *    lit/dark splash spikes, centre 4-point star, tiny ground stain.
+   * ================================================================ */
+  function drawLightRing(ctx, fx, u, low) {
+    var R0 = num(fx.radius, 46); if (!(R0 > 8)) R0 = 46;
+    var cx = num(fx.x, 0), cy = num(fx.y, 0), ang = angleOf(fx), s = sweepSign(fx), aid = fx.actionId | 0, P = PL;
+    u = clamp(num(u, 0), 0, 1);
+    if (u >= 0.985) return;
+    var life = 1 - smooth(0.62, 0.985, u);
+    var e = 0.42 + 0.58 * easeOut(clamp(u / 0.32, 0, 1));
+    var rO = R0 * e, th = Math.max(6, R0 * 0.30);
+    ctx.save(); resetCtx(ctx);
+    groundPatch(ctx, cx, cy + 2, 18, 3, P.ice, P.deep, life * (1 - smooth(0.2, 0.7, u)), low);
+    var spikes = low ? 2 : 4;
+    paintPolar(ctx, cx, cy, R0 + 8, function (r, a, dx, dy, X, Y, x, y) {
+      if (!vis(life, x, y)) return '';
+      var j, ak, len, dxa, dya, baseR = rO * 0.3, hw, qq;
+      for (j = 0; j < spikes; j++) {
+        ak = ang + s * (0.55 + j * 1.42) + 0.2 * Math.sin(j * 2.3 + aid);
+        len = R0 * (0.78 + 0.26 * hash(aid + j, 13));
+        dxa = r * Math.cos(a - ak); dya = r * Math.sin(a - ak);
+        if (dxa <= baseR || dxa > len) continue;
+        hw = th * 0.55 * (1 - (dxa - baseR) / (len - baseR));
+        if (Math.abs(dya) > hw) continue;
+        qq = dya / (hw + 0.001);
+        if (qq < -0.25) return P.pale;
+        if (qq < 0.25) return P.white;
+        if (qq < 0.62) return P.ice;
+        if (qq < 0.90) return P.sky;
+        return P.deep;
+      }
+      var f = angNorm(s * (a - (ang - s * 1.15))) / 2.3;
+      if (f <= 1) {
+        var rC = rO * (0.86 + 0.10 * Math.sin(f * 4.0 + 0.4));
+        var tk = th * (0.30 + 0.70 * Math.pow(Math.sin(PI * clamp(f, 0.02, 0.98)), 0.6));
+        var tr = (r - (rC - tk * 0.5)) / tk;
+        if (tr >= 0 && tr <= 1) {
+          var pen = triBump(f, 0.60, 0.16) * 0.55;
+          if (tr < 0.14) return P.ink;
+          if (pen > 0.04) {
+            var ed = 0.36 + pen * 0.8;
+            if (!low && tr > ed - 0.06 && tr < ed + 0.04) return P.pink;
+            if (tr < ed) return P.deep;
+          }
+          if (tr < 0.36) return P.deep;
+          if (tr < 0.56) return P.body;
+          if (tr < 0.68) return P.azure;
+          if (tr < 0.82) return f > 0.30 ? P.white : P.pale;
+          if (tr < 0.90) return P.ice;
+          if (tr < 0.96) return P.deep;
+          return P.ink;
+        }
+      }
+      if (!low) {
+        var f2 = angNorm(s * (a - (ang + s * 0.95))) / 0.92;
+        if (f2 <= 1) {
+          var rC2 = rO * 0.64 * (0.9 + 0.1 * Math.sin(f2 * 3.0));
+          var tk2 = th * 0.55 * (0.3 + 0.7 * Math.pow(Math.sin(PI * clamp(f2, 0.03, 0.97)), 0.6));
+          var tr2 = (r - (rC2 - tk2 * 0.5)) / tk2;
+          if (tr2 >= 0 && tr2 <= 1) {
+            if (tr2 < 0.14) return P.ink;
+            if (tr2 < 0.40) return P.deep;
+            if (tr2 < 0.66) return P.body;
+            if (tr2 < 0.84) return P.sky;
+            if (tr2 < 0.93) return P.ice;
+            return P.deep;
+          }
+        }
+      }
+      return '';
+    });
+    var ck = 1 - smooth(0.10, 0.55, u);
+    if (ck > 0.03) {
+      pixStar(ctx, cx + Math.cos(ang) * 2, cy + Math.sin(ang) * 2, (low ? 5 : 7) + 5 * ck, ang + 0.2, P.white, P.pale, P.ice, ck > 0.6 ? P.goldHi : '');
+    }
+    (function () {
+      var n = low ? 1 : 4, i, h1, h2, aa, rr2, wx, wy;
+      for (i = 0; i < n; i++) {
+        h1 = hash(aid + i, 23); h2 = hash(aid + i, 29);
+        aa = ang + s * (0.3 + i * 1.57) + 0.3 * h1;
+        rr2 = rO * (0.95 + 0.30 * h2) + (8 + 10 * h1) * u;
+        wx = cx + Math.cos(aa) * rr2; wy = cy + Math.sin(aa) * rr2;
+        if (!vis(life, Math.floor(wx / G) * G, Math.floor(wy / G) * G)) continue;
+        block(ctx, wx, wy, i === 0 ? 2 : 1, i % 3 === 0 ? P.gold : (i % 2 ? P.ice : P.pink));
+      }
+    })();
+    ctx.restore();
+  }
+
+  /* ================================================================
+   * 10. WISH AREA — small star field marker (r 27, 5s, 12Hz quantised pulse)
+   * ================================================================ */
+  function drawWish(ctx, fx, u, low) {
+    var R0 = num(fx.radius, 27); if (!(R0 > 6)) R0 = 27;
+    var cx = num(fx.x, 0), cy = num(fx.y, 0), s = sweepSign(fx), aid = fx.actionId | 0, P = PL;
+    u = clamp(num(u, 0), 0, 1);
+    var life = smooth(0, 0.035, u) * (1 - smooth(0.90, 0.992, u));
+    if (life <= 0.01) return;
+    ctx.save(); resetCtx(ctx);
+    var step = Math.floor(u * 60);
+    var pulse = 0.82 + 0.18 * hash(aid + step, 7);
+    var rot = s * (0.35 + 0.55 * u);
+    var R = R0 * 0.86;
+    paintGrid(ctx, cx - R0 - 4, cy - R0 * 0.7 - 4, cx + R0 + 4, cy + R0 * 0.7 + 4, function (X, Y, x, y) {
+      if (!vis(life, x, y)) return '';
+      var dx = X - cx, dy = (Y - cy) / 0.5;
+      var r = Math.sqrt(dx * dx + dy * dy), a = Math.atan2(dy, dx);
+      if (r < R * 0.66 || r > R * 0.98) return '';
+      var f = angNorm(s * (a - rot));
+      if (!((f > 0.18 && f < 1.15) || (f > PI + 0.35 && f < PI + 0.92))) return '';
+      if (r > R * 0.88) return r < R * 0.93 ? P.goldHi : P.gold;
+      return P.deep;
+    });
+    var sy = cy - 15;
+    var arm = (low ? 5 : 7) + 2 * pulse + (R0 - 27) * 0.1;
+    pixStar(ctx, cx, sy, arm, 0.0, P.white, P.goldHi, P.gold, P.pale);
+    block(ctx, cx - 2, sy + G * 3, 1, P.gold);
+    if (!low) {
+      for (var i = 0; i < 3; i++) {
+        var ma = rot * 1.4 + i * TAU / 3 + 0.3;
+        var mx = cx + Math.cos(ma) * R * 0.66, my = sy + Math.sin(ma) * R * 0.30;
+        if (!vis(life, Math.floor(mx / G) * G, Math.floor(my / G) * G)) continue;
+        block(ctx, mx, my, 1, i === 0 ? P.white : (i === 1 ? P.goldHi : P.ice));
+      }
+    }
+    ctx.restore();
+  }
+
+  /* ================================================================
+   * 11. Route dispatch + locked A3 call
+   * ================================================================ */
+  function drawLineWide(ctx, fx, u, low) {
+    var ww = num(fx.width, 0);
+    /* 103-wide back-sweep is emitted only by Excalibur NP; ordinary skills stay blue. */
+    drawWideBlade(ctx, fx, u, low, ww >= 100 && ww <= 106);
+    return true;
+  }
+  function drawLightLine(ctx, fx, u, low) {
+    var dur = num(fx.end, 0) - num(fx.start, 0);
+    var w = num(fx.width, 20);
+    if (dur >= 0.9 && w <= 48) { drawResidual(ctx, fx, u, low); return true; }
+    drawSlashLight(ctx, fx, u, low, w >= 60, false);
+    return true;
+  }
+  /* ---------- artoria.light.fan130 — approved A3 direct call, untouched ---------- */
+  function drawFan130(ctx, fx, u, low) {
+    window.SaberDSH.draw(ctx, fx, u, low);
+    return true;
+  }
+
+  /* ---------------- Registrations (field-for-field identical to baseline) ---------------- */
+  AFX.register({
+    id: 'artoria.light.fan130', ownerDef: 'artoria', kinds: ['light'], shapes: ['fan'],
+    match: { arcNear: 2.268928, arcTol: 0.0001 }, tier: 'basic', priority: 160,
+    replaceStock: true, suppressGlow: true, suppressSwing: true,
+    draw: function (ctx, fx, u, low, state, env) { return drawFan130(ctx, fx, u, low, state, env); }
+  });
+  AFX.register({
+    id: 'artoria.light.fanTau', ownerDef: 'artoria', kinds: ['light'], shapes: ['fan'],
+    match: { arcMin: 3.0 }, tier: 'skill', priority: 150,
+    replaceStock: true, suppressGlow: true, suppressSwing: false,
+    draw: function (ctx, fx, u, low, state, env) { drawFanTau(ctx, fx, u, low, state, env); return true; }
+  });
+  AFX.register({
+    id: 'artoria.light.npWindup', ownerDef: 'artoria', kinds: ['light'], shapes: ['line'],
+    match: { widthMax: 8, durMin: 0.34, durMax: 0.46, hitEqEnd: true }, tier: 'np', priority: 156,
+    replaceStock: true, suppressGlow: false, suppressSwing: false,
+    when: function (fx) { var w = num(fx.width, 0); return w >= 5 && w <= 7.5; },
+    draw: function (ctx, fx, u, low, state, env) { drawNpWindup(ctx, fx, u, low, state, env); return true; }
+  });
+  AFX.register({
+    id: 'artoria.light.beamNp', ownerDef: 'artoria', kinds: ['light'], shapes: ['line'],
+    match: { widthMin: 180 }, tier: 'np', priority: 150,
+    replaceStock: true, suppressGlow: false, suppressSwing: false,
+    draw: function (ctx, fx, u, low, state, env) { drawBeamNp(ctx, fx, u, low, state, env); return true; }
+  });
+  AFX.register({
+    id: 'artoria.light.lineWide', ownerDef: 'artoria', kinds: ['light'], shapes: ['line'],
+    match: { widthMin: 60, widthMax: 179.9 }, tier: 'skill', priority: 130,
+    replaceStock: true, suppressGlow: false, suppressSwing: false,
+    draw: function (ctx, fx, u, low, state, env) { return drawLineWide(ctx, fx, u, low, state, env); }
+  });
+  AFX.register({
+    id: 'artoria.light.lineThin', ownerDef: 'artoria', kinds: ['light'], shapes: ['line'],
+    match: { widthMax: 59.9 }, tier: 'skill', priority: 120,
+    replaceStock: true, suppressGlow: false, suppressSwing: false,
+    draw: function (ctx, fx, u, low, state, env) { return drawLightLine(ctx, fx, u, low, state, env); }
+  });
+  AFX.register({
+    id: 'artoria.light.ring', ownerDef: 'artoria', kinds: ['light'], shapes: ['ring'],
+    match: {}, tier: 'skill', priority: 110,
+    replaceStock: true, suppressGlow: false, suppressSwing: false,
+    draw: function (ctx, fx, u, low, state, env) { drawLightRing(ctx, fx, u, low, state, env); return true; }
+  });
+  AFX.register({
+    id: 'artoria.wind.fan', ownerDef: 'artoria', kinds: ['wind'], shapes: ['fan'],
+    match: {}, tier: 'skill', priority: 110,
+    replaceStock: true, suppressGlow: true, suppressSwing: false,
+    draw: function (ctx, fx, u, low, state, env) { drawWindFan(ctx, fx, u, low, state, env); return true; }
+  });
+  AFX.register({
+    id: 'artoria.wind.line', ownerDef: 'artoria', kinds: ['wind'], shapes: ['line'],
+    match: {}, tier: 'skill', priority: 110,
+    replaceStock: true, suppressGlow: false, suppressSwing: false,
+    draw: function (ctx, fx, u, low, state, env) { drawWindLash(ctx, fx, u, low, state, env); return true; }
+  });
+  AFX.register({
+    id: 'artoria.wind.ring', ownerDef: 'artoria', kinds: ['wind'], shapes: ['ring'],
+    match: {}, tier: 'skill', priority: 110,
+    replaceStock: true, suppressGlow: false, suppressSwing: false,
+    draw: function (ctx, fx, u, low, state, env) { drawWindRing(ctx, fx, u, low, state, env); return true; }
+  });
+  AFX.register({
+    id: 'artoria.wish.area', ownerDef: 'artoria', kinds: ['wish'], shapes: ['ring'],
+    match: {}, tier: 'field', priority: 140,
+    replaceStock: true, suppressGlow: false, suppressSwing: false,
+    draw: function (ctx, fx, u, low, state, env) { drawWish(ctx, fx, u, low, state, env); return true; }
+  });
+
+  root.AllFXHeroesArtoria = {
+    palette: COL, npPalette: NP_GOLD, routes: 11,
+    leavesStock: [],
+    np: { spec: NP_SPEC, stages: ['seal', 'wind', 'spark', 'flash', 'torrent', 'dust', 'runeRail'], low: 'keeps seal, one wind stroke, spark, core, head, plate' },
+    params: {
+      pipeline: 'world 2px cells; silhouette -> body -> light -> wedge -> fringe -> specular -> ground -> flecks',
+      slash: { reach0: 0.32, reachEnd: 0.18, tailMax: 0.88, coreK: 0.135, wedge: [0.45, 0.58] },
+      windLash: { strands: 3, twist: 7.0, coreStrand: 0 },
+      fanTau: { wMax: 0.135, inset: 0.20, coreBand: 0.36, sweep: [0.46, 0.22, 0.74] },
+      windFan: { wMax: 0.165, inset: 0.18, coreBand: 0.64 },
+      beam: { widthScale: 0.66, widthClamp: [96, 262], headT: [0.26, 0.13], collapse: [0.58, 0.975], folds: [0.22, 0.41, 0.69, 0.875] },
+      windup: { dur: 0.40, sealRx: 60, sealFlat: 0.42, focus: [15, -56], noSword: true },
+      lightRing: { arc: 2.3, counter: 0.92, spikes: 4 },
+      wish: { radius: 27, life: 5.0, pulseHz: 12 }
+    }
+  };
+})(typeof window !== 'undefined' ? window : globalThis);
+
+ })(scope);
+ if(Object.keys(picked).length!==chosen.size)throw Error('Missing approved effect: artoria');
+ const api=live.AllFX,reg=api.register;
+ api.register=function(r){
+   if(picked[r.id]){
+     const base=r.draw,approved=picked[r.id];
+     r.draw=r.id==='jeanne.ward.ring'?function(c,f,...args){return (f.radius>=130?approved:base)(c,f,...args)}:approved;
+   }
+   return reg(r)
+ };
+ try{
+ /* V32 AllFX hero module — artoria (蓝 Saber) — V4 FGO NP pass, pure render.
  * Contract: registers on global AllFX at load. Pure visual: reads fx only, never writes state/fx,
  * no Math.random / Date / performance.now, no DOM/network, ctx save/restore paired.
  * Route set:
@@ -458,7 +2168,8 @@
     var life = (1 - 0.90 * smooth(0.62, 0.995, u)) * endFade;
     if (spanT <= 0.002 || life <= 0.004) { drawNpPlate(ctx, NP_SPEC, 1 - smooth(0.72, 0.90, u), low); return; }
     var gap = 0.010 + 0.052 * smooth(0.42, 0.96, u);
-    var flash = 1 - smooth(0.12, 0.44, u);
+    // Keep the casting seal and star lit while the beam is active.
+    var flash = (1 - .26 * smooth(.12,.40,u)) * life;
     centerSnap(ctx, fx);
     function P(d, off) { return [fr.ux * d + fr.nx * off, fr.uy * d + fr.ny * off]; }
     function q2p(q) { return clamp((q - tailT) / spanT, 0, 1); }
@@ -542,7 +2253,7 @@
         sr0 = (low ? 26 : 30) + H * 0.28 * easeOut(clamp(u / 0.30, 0, 1));
         sl = (low ? 38 : 64) * (0.55 + 0.50 * hash(aid + sj, 211)) * (1 - 0.35 * smooth(0.14, 0.5, u));
         linePx(ctx, Math.cos(sa) * sr0, Math.sin(sa) * sr0 * 0.62, Math.cos(sa) * (sr0 + sl), Math.sin(sa) * (sr0 + sl) * 0.62,
-          sj % 3 === 0 ? NP_GOLD.white : (sj % 2 ? NP_GOLD.bright : NP_GOLD.halo), (0.44 + 0.36 * flash) * life, 2);
+          sj % 3 === 0 ? NP_GOLD.white : (sj % 2 ? NP_GOLD.bright : NP_GOLD.halo), (0.44 + 0.36 * flash) * life * (1 - smooth(.28,.52,u)), 2);
       }
     }
 
@@ -689,6 +2400,21 @@
             holeBase: 0.006, holeGrow: 0.050, glyphs: 1, hatch: 4, chips: 6, streaks: 2, peel: 2, starK: 0.12, spikes: 3, teeth: 0 }
   };
 
+
+  // Soft origin in attack coordinates. Reuse each palette ramp for this trail only.
+  function trailRamp(ctx,start,length,dx=1,dy=0) {
+    const cache=Object.create(null);
+    const end=start+Math.max(2,length);
+    return function(color){
+      if(cache[color])return cache[color];
+      const r=ctx.createLinearGradient(dx*start,dy*start,dx*end,dy*end);
+      r.addColorStop(0,color+'00');
+      r.addColorStop(.27,color+'16');
+      r.addColorStop(.68,color+'a6');
+      r.addColorStop(1,color);
+      return cache[color]=r;
+    };
+  }
   function drawSaberLine(ctx, fx, u, low, mode, pal, braid) {
     var fr = lineFrame(fx), L = fr.L;
     var defW = mode === 'np' ? 231 : (mode === 'wide' ? 115 : 29);
@@ -704,6 +2430,7 @@
 
     centerSnap(ctx, fx);
 
+    const mask=trailRamp(ctx,tailT*L,Math.min(58,L*spanT*.26),fr.ux,fr.uy);
     function P(d, off) { return [fr.ux * d + fr.nx * off, fr.uy * d + fr.ny * off]; }
     function cAt(cc, p) { return typeof cc === 'function' ? cc(p) : cc; }
     function q2p(q) { return clamp((q - tailT) / spanT, 0, 1); }
@@ -750,10 +2477,11 @@
         o = gn ? (hash(seed + i, 17) - 0.5) * 3.0 : 0;
         dn.push([snap(x - fr.nx * (half + o)), snap(y - fr.ny * (half + o))]);
       }
-      fillPoly(ctx, up.concat(dn.reverse()), color, alpha);
+      fillPoly(ctx, up.concat(dn.reverse()), qa*L<tailT*L+58?mask(color):color, alpha);
     }
     function rimLine(halfK, centerK, ph, color, alpha, extraK, breaks) {
       if (alpha <= 0.004) return;
+      color=mask(color);
       var segs = segsOf(tailT + spanT * 0.02, headT - spanT * 0.02, breaks || [0.30, 0.62], 2.4);
       var s2, i, q, p, d, off, pt, prev, qa, qb, n;
       for (s2 = 0; s2 < segs.length; s2++) {
@@ -1704,3 +3432,6 @@
       lightRing: { arc: 3.5, thK: 0.15 }, tau: { wMax: 0.22, inset: 0.17, body0: 0.10, gap: [0.010, 0.060] } }
   };
 })(typeof window !== 'undefined' ? window : globalThis);
+
+ }finally{api.register=reg}
+})(window);

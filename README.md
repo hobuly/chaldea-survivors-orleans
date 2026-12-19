@@ -1,5 +1,5 @@
 # 迦勒底幸存者 · 奥尔良
-[试玩 V32 全特效](https://hobuly.github.io/chaldea-survivors-orleans/legion32/?v=32f) · [自由跑图](https://hobuly.github.io/chaldea-survivors-orleans/legion32/?v=32f&scene=walk) · [技能逐项对比（左旧右新）](https://hobuly.github.io/chaldea-survivors-orleans/legion32/skill_demo/)
+[试玩 V32 全特效](https://hobuly.github.io/chaldea-survivors-orleans/legion32/?v=32g) · [自由跑图](https://hobuly.github.io/chaldea-survivors-orleans/legion32/?v=32g&scene=walk) · [技能逐项对比（左旧右新）](https://hobuly.github.io/chaldea-survivors-orleans/legion32/skill_demo/)
 
 本次更新：九位从者宝具按 FGO 宝具动画重做——Artoria 金白 Excalibur、Alter 黑红 Excalibur Morgan，其余七人各有专属法阵、主形、铭牌与余韵，宝具释放更明显；Artoria 与 Alter 的宝具光带改为连续整束、不再分段成块；其余七人宝具补了更细的边缘高光、白热芯、领头粒子与起收过渡；另简化 UI 文案、开放黑贞首次通关解锁，修复草地火蔓延与不规则火环、放大麦田、单次重击击飞、卫兵 AI，并清除 buff 暗底板、收紧主控状态栏。可从首页进入自由跑图，按 M 或点总图前往地标。
 

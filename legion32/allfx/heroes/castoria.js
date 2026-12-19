@@ -487,6 +487,21 @@
   /* ================================================================== */
   /* 2/3) star.lineNarrow / star.lineWide - constellation rays           */
   /* ================================================================== */
+
+  // Soft origin in attack coordinates. Reuse each palette ramp for this trail only.
+  function trailRamp(ctx,start,length,dx=1,dy=0) {
+    const cache=Object.create(null);
+    const end=start+Math.max(2,length);
+    return function(color){
+      if(cache[color])return cache[color];
+      const r=ctx.createLinearGradient(dx*start,dy*start,dx*end,dy*end);
+      r.addColorStop(0,color+'00');
+      r.addColorStop(.27,color+'16');
+      r.addColorStop(.68,color+'a6');
+      r.addColorStop(1,color);
+      return cache[color]=r;
+    };
+  }
   function drawConstellationRay(ctx, fx, u, low, wide) {
     if (!ctx || !fx) return false;
     u = clamp(+u || 0, 0, 1); low = !!low;
@@ -508,6 +523,7 @@
 
     ctx.save(); resetState(ctx); ctx.translate(snap(x), snap(y)); ctx.rotate(ang);
 
+    const mask=trailRamp(ctx,3,Math.min(72,head*.26));
     if (!wide) {
       /* ---------- narrow constellation spear ---------- */
       var hwN = Math.min(hw, Math.max(8, W * 0.5));
@@ -522,8 +538,8 @@
             var xr = xa + (xb - xa) * i / nRail;
             railPts.push([snap(xr), snap(sd * sideY * (0.72 + 0.28 * smooth(0, 0.3, xr / Math.max(1, head))) + sd * 2 * Math.sin(xr * 0.05 + ph + sd))]);
           }
-          strokePx(ctx, railPts, C.ink, 0.86 * life, 4.2);
-          strokePx(ctx, railPts, sd < 0 ? C.aqua : C.tone, 0.82 * life, 1.8);
+          strokePx(ctx, railPts, mask(C.ink), 0.86 * life, 4.2);
+          strokePx(ctx, railPts, mask(sd < 0 ? C.aqua : C.tone), 0.82 * life, 1.8);
           if (!low && k === 0) strokePx(ctx, railPts.slice(-4), C.core, 0.62 * life, 1.1);
         }
       }
@@ -546,11 +562,11 @@
         vPrev = [vx, vy];
       }
       /* main spine: deep / body / gold hairline / white core */
-      linePx(ctx, 3, 0, head, 0, C.ink, 0.94 * life, Math.max(4, Math.min(8, W * 0.09)));
-      linePx(ctx, 3, 0, head, 0, C.body, 0.96 * life, Math.max(3, Math.min(5, W * 0.06)));
-      linePx(ctx, 3, 2, head, 2, C.gold, 0.76 * life, 1.4);
-      linePx(ctx, 3, 0, head, 0, C.tone, 0.92 * life, 2.4);
-      linePx(ctx, 3, 0, head, 0, C.core, 0.96 * life, 1.4);
+      linePx(ctx, 3, 0, head, 0, mask(C.ink), 0.94 * life, Math.max(4, Math.min(8, W * 0.09)));
+      linePx(ctx, 3, 0, head, 0, mask(C.body), 0.96 * life, Math.max(3, Math.min(5, W * 0.06)));
+      linePx(ctx, 3, 2, head, 2, mask(C.gold), 0.76 * life, 1.4);
+      linePx(ctx, 3, 0, head, 0, mask(C.tone), 0.92 * life, 2.4);
+      linePx(ctx, 3, 0, head, 0, mask(C.core), 0.96 * life, 1.4);
       /* gold dotted rune-stitches on the spine */
       if (!low) {
         for (i = 12; i < head - 8; i += Math.max(26, stepN * 0.9)) {
@@ -642,7 +658,7 @@
           var xs = (head - 4) * k / nS;
           pth.push([snap(xs), snap(trackY(i ? nTr - 1 : 0, xs) + sdw * 2)]);
         }
-        strokePx(ctx, pth, C.ink, 0.38 * life, 7);
+        strokePx(ctx, pth, mask(C.ink), 0.38 * life, 7);
       }
       /* tracks: torn outer tracks, continuous central ones */
       for (k = 0; k < nTr; k++) {
@@ -663,14 +679,14 @@
         var bodyStart = (tear && ti.xEnd > 100) ? 18 + (k % 3) * 7 : 3;
         for (i = 0; i < ds.length; i++) if (ds[i][0] >= bodyStart) bodyPts.push(ds[i]);
         if (bodyPts.length < 2) bodyPts = ds;
-        strokePx(ctx, bodyPts, C.ink, 0.88 * life, k === Math.floor(nTr / 2) ? 6.2 : 4.2);
-        strokePx(ctx, bodyPts, C.body, 0.92 * life, k === Math.floor(nTr / 2) ? 3.6 : 2.4);
-        strokePx(ctx, bodyPts, colA, 0.88 * life, 1.6);
-        if (!low && (k === Math.floor(nTr / 2) || k === 0 || k === nTr - 1)) strokePx(ctx, bodyPts, colB, 0.66 * life, 1.0);
+        strokePx(ctx, bodyPts, mask(C.ink), 0.88 * life, k === Math.floor(nTr / 2) ? 6.2 : 4.2);
+        strokePx(ctx, bodyPts, mask(C.body), 0.92 * life, k === Math.floor(nTr / 2) ? 3.6 : 2.4);
+        strokePx(ctx, bodyPts, mask(colA), 0.88 * life, 1.6);
+        if (!low && (k === Math.floor(nTr / 2) || k === 0 || k === nTr - 1)) strokePx(ctx, bodyPts, mask(colB), 0.66 * life, 1.0);
         if (tear && bodyStart > 20) {
           /* tail fragment: 3 tiny crystal/star bits, not a connected stick */
-          strokePx(ctx, ds.slice(0, Math.max(2, Math.floor(ds.length * 0.16))), C.ink, 0.80 * life, 4);
-          strokePx(ctx, ds.slice(0, Math.max(2, Math.floor(ds.length * 0.16))), colA, 0.78 * life, 1.8);
+          strokePx(ctx, ds.slice(0, Math.max(2, Math.floor(ds.length * 0.16))), mask(C.ink), 0.80 * life, 4);
+          strokePx(ctx, ds.slice(0, Math.max(2, Math.floor(ds.length * 0.16))), mask(colA), 0.78 * life, 1.8);
           var fEnd = ds[Math.min(ds.length - 1, Math.max(1, Math.floor(ds.length * 0.16)))];
           starNode(ctx, fEnd[0], fEnd[1], 3.2, 0.5, 0.82 * life, false, k % 2 === 0);
         }
@@ -681,11 +697,11 @@
         var xs2 = 3 + (Math.min(head, yLead(0)) - 3) * i / spineN;
         spine.push([snap(xs2), snap(Math.sin(xs2 * 0.030 + ph) * Math.min(8, hw * 0.055) * (0.2 + 0.8 * xs2 / Math.max(1, head)))]);
       }
-      strokePx(ctx, spine, C.ink, 0.94 * life, low ? 7.5 : 9.5);
-      strokePx(ctx, spine, C.body, 0.96 * life, low ? 4.4 : 5.0);
-      strokePx(ctx, spine, C.gold, 0.90 * life, 2.4);
-      strokePx(ctx, spine, C.core, 0.97 * life, low ? 1.6 : 2.2);
-      strokePx(ctx, spine, C.white, 0.94 * life, 1.0);
+      strokePx(ctx, spine, mask(C.ink), 0.94 * life, low ? 7.5 : 9.5);
+      strokePx(ctx, spine, mask(C.body), 0.96 * life, low ? 4.4 : 5.0);
+      strokePx(ctx, spine, mask(C.gold), 0.90 * life, 2.4);
+      strokePx(ctx, spine, mask(C.core), 0.97 * life, low ? 1.6 : 2.2);
+      strokePx(ctx, spine, mask(C.white), 0.94 * life, 1.0);
 
       /* slender white-hot comet core: filled spear ribbon, 32-44px at the head at full width, never a slab */
       function spineCenter(q) {
@@ -713,7 +729,7 @@
           var ye2 = spineCenter(q2) + spineHalf(q2) * ws + (shift || 0);
           ctx.lineTo(snap(xe2), snap(ye2));
         }
-        ctx.closePath(); ctx.globalAlpha = clamp(alpha, 0, 1); ctx.fillStyle = fill; ctx.fill();
+        ctx.closePath(); ctx.globalAlpha = clamp(alpha, 0, 1); ctx.fillStyle = mask(fill); ctx.fill();
       }
       spineRange(ctx, 1.10, C.ink, 0.96 * life, 0, 0, 1);
       spineRange(ctx, 0.86, C.gold, 0.94 * life, 0, 0.015, 1);

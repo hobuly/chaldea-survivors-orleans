@@ -270,6 +270,21 @@
   }
 
   /* ---------------------------------------------------------------- 1. note ray (basic) */
+
+  // Soft origin in attack coordinates. Reuse each palette ramp for this trail only.
+  function trailRamp(ctx,start,length,dx=1,dy=0) {
+    const cache=Object.create(null);
+    const end=start+Math.max(2,length);
+    return function(color){
+      if(cache[color])return cache[color];
+      const r=ctx.createLinearGradient(dx*start,dy*start,dx*end,dy*end);
+      r.addColorStop(0,color+'00');
+      r.addColorStop(.27,color+'16');
+      r.addColorStop(.68,color+'a6');
+      r.addColorStop(1,color);
+      return cache[color]=r;
+    };
+  }
   function noteRay(ctx, fx, u, low, state, env) {
     u = clamp(+u, 0, 1);
     var x = +fx.x, y = +fx.y, x2 = +fx.x2, y2 = +fx.y2;
@@ -300,11 +315,12 @@
     try {
       ctx.translate(snap(x), snap(y));
       ctx.rotate(ang);
+      const mask=trailRamp(ctx,tailX,Math.min(60,(headX-tailX)*.32));
 
       /* trailing fragments behind the tail */
       for (var fi = 0; fi < (low ? 1 : 2); fi++) {
         var fx0 = Math.max(0, tailX - 6 - fi * 12), fy0 = (hs(id, 20 + fi) - 0.5) * w * 0.7;
-        pxLine(ctx, fx0, fy0, Math.min(tailX, fx0 + 12), fy0 + (hs(id, 22 + fi) - 0.5) * 4, fi ? COL.cyan : COL.rim, life * 0.82, 2);
+        pxLine(ctx, fx0, fy0, Math.min(tailX, fx0 + 12), fy0 + (hs(id, 22 + fi) - 0.5) * 4, fi ? COL.cyan : COL.rim, life * 0.26, 2);
       }
 
       /* main sound ribbon: S-curved, 2px stepped, tail thin; white core only at head */
@@ -315,7 +331,7 @@
       };
       var wFn = function (t) { return 2 + (w * 0.90 - 2) * smooth(0.04, 0.88, t); };
       var brk = brokenFn(id + 2, low ? 1 : 2, 0.055);
-      strokeLayers(ctx, xFn, yFn, 0, 1, wFn, low ? SOUND_LOW : SOUND_LAYERS, life, function (t, q) { return q < 0.64 && brk(t, q); });
+      strokeLayers(ctx, xFn, yFn, 0, 1, wFn, (low ? SOUND_LOW : SOUND_LAYERS).map(ly=>({...ly,c:mask(ly.c)})), life, function (t, q) { return q < 0.64 && brk(t, q); });
 
       /* broken staff hairlines */
       var lines = low ? [-0.34, 0.34] : [-0.42, -0.14, 0.16, 0.42];
@@ -324,8 +340,8 @@
         var stFn = function (t) { return lerp(tailX + 4, xEnd - 4, t); };
         var syFn = (function (offC) { return function (t) { return offC + amp * 0.80 * Math.sin(t * PI * 1.35 + phase * 0.35 + 0.7) * (0.35 + 0.65 * t); }; })(off);
         var seg0 = 0.14 + 0.08 * (li % 2), seg1 = 0.90 - 0.06 * ((li + 1) % 2);
-        strokeFn(ctx, stFn, syFn, seg0, seg1, function () { return 4; }, COL.deep, life * 0.74, brokenFn(id + 30 + li, 2, 0.055));
-        strokeFn(ctx, stFn, syFn, seg0 + 0.02, seg1 - 0.04, function () { return 2; }, li === 1 ? COL.cyan : COL.rim, life * 0.84, brokenFn(id + 30 + li, 2, 0.055));
+        strokeFn(ctx, stFn, syFn, seg0, seg1, function () { return 4; }, mask(COL.deep), life * 0.74, brokenFn(id + 30 + li, 2, 0.055));
+        strokeFn(ctx, stFn, syFn, seg0 + 0.02, seg1 - 0.04, function () { return 2; }, mask(li === 1 ? COL.cyan : COL.rim), life * 0.84, brokenFn(id + 30 + li, 2, 0.055));
       }
 
       /* small notes riding the ribbon, then the dominant head note */
@@ -400,13 +416,14 @@
     try {
       ctx.translate(snap(x), snap(y));
       ctx.rotate(ang);
+      const mask=trailRamp(ctx,tailX,Math.min(60,(headX-tailX)*.32));
 
       /* separate trailing 2px ribbons */
       for (var fi = 0; fi < (low ? 1 : 4); fi++) {
         var fq = (fi + 0.5) / 4;
         var fx0 = Math.max(0, tailX - 10 - fi * 8 * fq);
         var fy0 = (hs(id, 50 + fi) - 0.5) * w * 0.55;
-        pxLine(ctx, fx0, fy0, Math.min(tailX, fx0 + 14 + 8 * fq), fy0 + (hs(id, 52 + fi) - 0.5) * 5, fi % 2 ? COL.cyan : COL.rim, life * 0.82, 2);
+        pxLine(ctx, fx0, fy0, Math.min(tailX, fx0 + 14 + 8 * fq), fy0 + (hs(id, 52 + fi) - 0.5) * 5, fi % 2 ? COL.cyan : COL.rim, life * 0.26, 2);
       }
 
       /* main long sound ribbon */
@@ -414,7 +431,7 @@
       var yFn = function (t) { return amp * Math.sin(t * PI * 1.55 + phase * 0.35 + 0.6) * (0.35 + 0.65 * t); };
       var wFn = function (t) { return 2 + (thick - 2) * Math.pow(smooth(0.06, 0.92, t), 1.15); };
       var brk = brokenFn(id + 3, low ? 1 : 2, 0.04);
-      strokeLayers(ctx, xFn, yFn, 0, 1, wFn, low ? SOUND_LOW : SOUND_LAYERS, life, function (t, q) { return q < 0.65 && brk(t, q); });
+      strokeLayers(ctx, xFn, yFn, 0, 1, wFn, (low ? SOUND_LOW : SOUND_LAYERS).map(ly=>({...ly,c:mask(ly.c)})), life, function (t, q) { return q < 0.65 && brk(t, q); });
 
       /* five-line staff (3 low), each line broken at different spots and not a filled band */
       var lc = low ? 3 : 5;
@@ -428,9 +445,9 @@
         })(off, lph * 0.35);
         var start = 0.12 + 0.06 * (li % 2), end = 0.92 - 0.05 * ((li + 2) % 2);
         var b1 = brokenFn(id + 70 + li, 2, 0.055);
-        strokeFn(ctx, lxFn, lyFn, start, end, function () { return 4; }, COL.deep, life * 0.78, b1);
-        strokeFn(ctx, lxFn, lyFn, start + 0.025, end - 0.03, function () { return 2; }, li === Math.floor(lc / 2) ? COL.cyan : (li % 2 ? COL.rim : COL.tone), life * 0.84, b1);
-        if (!low && li === 0) strokeFn(ctx, lxFn, lyFn, 0.62, 0.86, function () { return 2; }, COL.core, life * 0.88, b1);
+        strokeFn(ctx, lxFn, lyFn, start, end, function () { return 4; }, mask(COL.deep), life * 0.78, b1);
+        strokeFn(ctx, lxFn, lyFn, start + 0.025, end - 0.03, function () { return 2; }, mask(li === Math.floor(lc / 2) ? COL.cyan : (li % 2 ? COL.rim : COL.tone)), life * 0.84, b1);
+        if (!low && li === 0) strokeFn(ctx, lxFn, lyFn, 0.62, 0.86, function () { return 2; }, mask(COL.core), life * 0.88, b1);
       }
 
       /* riding notes (3 normal, 1 low) */

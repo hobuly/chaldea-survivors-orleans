@@ -78,6 +78,21 @@
     ctx.closePath();
     ctx.fillStyle = col; ctx.globalAlpha = clamp(a, 0, 1); ctx.fill();
   }
+
+  // Soft origin in attack coordinates. Reuse each palette ramp for this trail only.
+  function trailRamp(ctx,start,length,dx=1,dy=0) {
+    const cache=Object.create(null);
+    const end=start+Math.max(2,length);
+    return function(color){
+      if(cache[color])return cache[color];
+      const r=ctx.createLinearGradient(dx*start,dy*start,dx*end,dy*end);
+      r.addColorStop(0,color+'00');
+      r.addColorStop(.27,color+'16');
+      r.addColorStop(.68,color+'a6');
+      r.addColorStop(1,color);
+      return cache[color]=r;
+    };
+  }
   function strokePath(ctx, pts, width, col, a, cap) {
     if (a <= 0.004 || !pts || pts.length < 4) return;
     ctx.globalAlpha = clamp(a, 0, 1); ctx.strokeStyle = col; ctx.lineWidth = width;
@@ -524,6 +539,8 @@
     var trail = Math.min(head, 46 + w * 5);
     var tail = Math.max(0, head - trail);
     var i, t, x, y, px0, py0;
+    const mask=trailRamp(ctx,tail,Math.min(70,(head-tail)*.38));
+    function wakeStroke(c,p,w,col,a){strokePath(c,p,w,mask(col),a)}
     /* broken wavy mane tails (3 thin S ribbons, not a solid bar) */
     for (var lane = 0; lane < (low ? 2 : 3); lane++) {
       var off = (lane - 1) * (hw * 0.55 + 3);
@@ -533,8 +550,8 @@
         y = (off + Math.sin(x * 0.07 - u * 11 + lane * 1.3 + aid) * (2 + w * 0.20) * t) + lane * 0.4;
         pts.push(x, y);
       }
-      strokePath(ctx, pts, 5, COL.deep2, life * 0.86);
-      strokePath(ctx, pts, 2, lane === 1 ? COL.tone : COL.rose, life * (0.62 + lane * 0.1));
+      wakeStroke(ctx, pts, 5, COL.deep2, life * 0.86);
+      wakeStroke(ctx, pts, 2, lane === 1 ? COL.tone : COL.rose, life * (0.62 + lane * 0.1));
       if (lane === 1) strokePath(ctx, pts.slice(Math.max(0, pts.length - 8)), 2, COL.rim, life * 0.85);
     }
     /* main body: deep 4, tone 2, white headward core */
@@ -543,8 +560,8 @@
       t = i / 12; x = tail + (head - tail) * t;
       spine.push(x, Math.sin(x * 0.075 - u * 12 + aid * 0.7) * hw * 0.35 * (0.3 + 0.7 * t));
     }
-    strokePath(ctx, spine, 5, COL.deep, life * 0.95);
-    strokePath(ctx, spine, 2.5, COL.tone, life * 0.95);
+    wakeStroke(ctx, spine, 5, COL.deep, life * 0.95);
+    wakeStroke(ctx, spine, 2.5, COL.tone, life * 0.95);
     var coreIdx = low ? 8 : 6;
     strokePath(ctx, spine.slice(Math.max(0, spine.length - coreIdx * 2)), 2, COL.rim, life);
     /* 3 diagonal speed lines, headward, shrinking with u */
@@ -607,6 +624,8 @@
     var hb = clamp(hw * 0.50, 7, 20);
     var headClose = hx - 26 * S;
     var n = 14, i, ra, t, x, wave, pts, cpts;
+    const mask=trailRamp(ctx,tailX,Math.min(70,(headClose-tailX)*.38));
+    function wakeStroke(c,p,w,col,a){strokePath(c,p,w,mask(col),a)}
     /* two slim S wake ribbons + one broken hairline; tail section fragments */
     for (ra = 0; ra < 3; ra++) {
       pts = [];
@@ -615,8 +634,8 @@
         wave = Math.sin(x * 0.044 - u * 16 + aid * 0.7 + ra * 0.85) * hb * 0.25 * t + (ra - 1) * hb * (0.20 + 0.72 * t);
         pts.push(x, wave);
       }
-      strokePath(ctx, pts, ra === 1 ? 6 : 5, COL.deep2, 0.85 * life);
-      strokePath(ctx, pts, ra === 1 ? 3 : 2, ra === 0 ? COL.tone : (ra === 1 ? COL.rim : COL.rose), life * (ra === 1 ? 0.96 : 0.82));
+      wakeStroke(ctx, pts, ra === 1 ? 6 : 5, COL.deep2, 0.85 * life);
+      wakeStroke(ctx, pts, ra === 1 ? 3 : 2, ra === 0 ? COL.tone : (ra === 1 ? COL.rim : COL.rose), life * (ra === 1 ? 0.96 : 0.82));
       if (!low && ra === 1) {
         /* white-hot headward section of the centre S ribbon */
         cpts = [];
@@ -681,6 +700,8 @@
     var head = L * (0.54 + 0.46 * easeOut(clamp(u / 0.28, 0, 1), 2.1));
     var trail = Math.min(head, 40 + w * 5);
     var tail = Math.max(0, head - trail), i, t, x, y;
+    const mask=trailRamp(ctx,tail,Math.min(70,(head-tail)*.38));
+    function wakeStroke(c,p,w,col,a){strokePath(c,p,w,mask(col),a)}
     /* two wavy staff lines with a broken tail */
     for (var lane = 0; lane < 2; lane++) {
       var off = (lane === 0 ? -1 : 1) * Math.max(2, hw * 0.55);
@@ -689,8 +710,8 @@
         t = i / 10; x = tail + (head - tail) * t;
         pts.push(x, off + Math.sin(x * 0.075 - u * 12 + aid * 0.6 + lane) * (hw * 0.25 + 2) * (0.3 + 0.7 * t));
       }
-      strokePath(ctx, pts, 4, COL.deep2, life * 0.9);
-      strokePath(ctx, pts, 2, lane === 0 ? COL.tone : COL.cream, life * 0.88);
+      wakeStroke(ctx, pts, 4, COL.deep2, life * 0.9);
+      wakeStroke(ctx, pts, 2, lane === 0 ? COL.tone : COL.cream, life * 0.88);
     }
     /* central white-hot lance */
     var core = [];
@@ -698,8 +719,8 @@
       t = i / 10; x = tail + (head - tail) * t;
       core.push(x, Math.sin(x * 0.075 - u * 12 + aid * 0.6) * hw * 0.25 * (0.3 + 0.7 * t));
     }
-    strokePath(ctx, core, 4, COL.deep, life);
-    strokePath(ctx, core, 2, COL.goldHi, life * 0.95);
+    wakeStroke(ctx, core, 4, COL.deep, life);
+    wakeStroke(ctx, core, 2, COL.goldHi, life * 0.95);
     strokePath(ctx, core.slice(Math.max(0, core.length - 8)), 2, COL.rim, life);
     /* trailing mini notes */
     for (i = 0; i < (low ? 1 : 3); i++) {
@@ -736,6 +757,8 @@
     var trail = Math.min(head, 96 + w * 4.2);
     var tail = Math.max(0, head - trail), i, j, t, x, y;
     var n = 16;
+    const mask=trailRamp(ctx,tail,Math.min(70,(head-tail)*.38));
+    function wakeStroke(c,p,w,col,a){strokePath(c,p,w,mask(col),a)}
     /* three slim wavy staff ribbons, broken by a tail gap */
     var lanes = low ? [-0.42, 0.42] : [-0.62, 0, 0.62];
     for (j = 0; j < lanes.length; j++) {
@@ -745,8 +768,8 @@
         y = off + Math.sin(x * 0.055 - u * 11 + j * 1.4 + aid * 0.5) * (3 + 0.07 * hw) * (0.35 + 0.65 * t);
         pts.push(x, y);
       }
-      strokePath(ctx, pts, 4, COL.deep2, life * 0.86);
-      strokePath(ctx, pts, 2, j === 0 ? COL.tone : (j === 1 ? COL.cream : COL.rose), life * (j === 1 ? 0.75 : 0.95));
+      wakeStroke(ctx, pts, 4, COL.deep2, life * 0.86);
+      wakeStroke(ctx, pts, 2, j === 0 ? COL.tone : (j === 1 ? COL.cream : COL.rose), life * (j === 1 ? 0.75 : 0.95));
     }
     /* white-hot centre line, headward 40% only */
     var cpts = [];
@@ -1140,6 +1163,8 @@
     var i, j, t, k, x, y, wave, pts, lanes = low ? 2 : 3;
     var wakeCols = [PR.white, PR.rose, PR.cyan];
     var wakeSpan = hx - 26 * S - tailX;
+    const mask=trailRamp(ctx,tailX,Math.min(70,(wakeSpan)*.38));
+    function wakeStroke(c,p,w,col,a){strokePath(c,p,w,mask(col),a)}
     /* 1) prism wake: 3 S ribbons (low 2), deep edge + colored body + white core;
      * NP polish: 2px rim light on every lane, a 2px tail filament at the origin and a
      * continuous white-hot core over the headward half of each lane */
@@ -1151,12 +1176,12 @@
         wave = Math.sin(x * 0.045 - u * 15 + aid * 0.4 + i * 0.9) * hw * 0.32 * t + (i - (lanes - 1) / 2) * hw * (0.26 + 0.44 * t);
         pts.push(x, wave);
       }
-      strokePath(ctx, pts, i === 0 ? 6 : 5, PR.edge, life * 0.68);
-      strokePath(ctx, pts, i === 0 ? 3.2 : 2.4, wakeCols[i % 3], life * (0.95 - i * 0.06));
+      wakeStroke(ctx, pts, i === 0 ? 6 : 5, PR.edge, life * 0.68);
+      wakeStroke(ctx, pts, i === 0 ? 3.2 : 2.4, wakeCols[i % 3], life * (0.95 - i * 0.06));
       if (i < 2) {
         var wHi = [];
         for (j = 0; j < pts.length; j += 4) wHi.push(pts[j], pts[j + 1] - 2.2);
-        strokePath(ctx, wHi, 2, i === 0 ? PR.white : PR.rose, life * (i === 0 ? 0.74 : 0.55));
+        wakeStroke(ctx, wHi, 2, i === 0 ? PR.white : PR.rose, life * (i === 0 ? 0.74 : 0.55));
       }
       if (i === 0) {
         var wTail = [];
@@ -1164,7 +1189,7 @@
           t = wT0 * j / 2; x = tailX + wakeSpan * t;
           wTail.push(x, Math.sin(x * 0.045 - u * 15 + aid * 0.4 + i * 0.9) * hw * 0.32 * t + (i - (lanes - 1) / 2) * hw * (0.26 + 0.44 * t));
         }
-        strokePath(ctx, wTail, 2, PR.white, life * 0.6);
+        wakeStroke(ctx, wTail, 2, PR.white, life * 0.6);
       }
       var wCore = [];
       for (j = 0; j <= 6; j++) {
@@ -1557,6 +1582,18 @@
   /* ======================================================================
    * marie.bloom.line — SR lily road (width 140, 0.42s)
    * ==================================================================== */
+  // Feather only the two trailing ribbons, including their outline.
+  // Gradient is evaluated on the local attack axis, not in screen space.
+  function bloomStem(ctx,pts,width,color,alpha) {
+    const x=pts[0], span=pts[pts.length-2]-x;
+    if(span<3)return;
+    const ramp=ctx.createLinearGradient(x,0,x+Math.min(72,span*.38),0);
+    ramp.addColorStop(0,color+'00');
+    ramp.addColorStop(.24,color+'20');
+    ramp.addColorStop(.65,color+'b3');
+    ramp.addColorStop(1,color);
+    strokePath(ctx,pts,width,ramp,alpha);
+  }
   function drawBloomLine(ctx, fx, u, low) {
     if (u >= 0.9995) return;
     var g = geometry(fx), L = g.L, aid = g.aid;
@@ -1580,8 +1617,8 @@
         y = off + Math.sin(x * 0.050 - u * 14 + lane * 1.7 + aid * 0.7) * hb * 0.22 * t;
         pts.push(x, y);
       }
-      strokePath(ctx, pts, 4, COL.deep2, life * 0.9);
-      strokePath(ctx, pts, 2, lane === 0 ? COL.tone : COL.cream, life * 0.92);
+      bloomStem(ctx, pts, 4, COL.deep2, life * 0.9);
+      bloomStem(ctx, pts, 2, lane === 0 ? COL.tone : COL.cream, life * 0.92);
     }
     /* flowing petal streams along both flanks */
     for (var side = -1; side <= 1; side += 2) {
